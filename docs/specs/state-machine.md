@@ -102,7 +102,11 @@ Lỗi wrap trả về danh sách có cấu trúc, mỗi lỗi gồm `code`, `ite
 
 Số vòng wrap bị từ chối liên tiếp tối đa 3 cho mỗi loại lỗi, sau đó run treo và chỉ human đóng abandon hoặc xử lý tiếp trên panel được.
 
-Sự kiện hệ thống server tự ghi gồm: `run_started`, `session_attached`, `session_resumed`, `gate_approved`, `brief_changed`, `verify_changed`, `wrap_rejected`, `wrap_declared_empty`, `run_wrapped`, `run_abandoned`, `alias_suggestion`, `alias_confirmed`, `tool_failed`.
+Sự kiện hệ thống server tự ghi, theo nhóm:
+
+- Vòng đời run: `run_started`, `session_attached`, `session_resumed`, `run_wrapped`, `run_abandoned`.
+- Gate và verify: `gate_approved`, `brief_changed`, `verify_changed`, `wrap_rejected`, `wrap_declared_empty`.
+- Project và tool: `alias_suggestion`, `alias_confirmed`, `tool_failed`.
 
 ## Acceptance criteria
 

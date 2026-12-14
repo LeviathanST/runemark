@@ -23,20 +23,47 @@ Mỗi dòng là một quyết định. Khi một quyết định bị thay, gi�
 - **D20:** Serve qua HTTP server local kèm panel cho human. Lý do: human phải có bề mặt kiểm độc lập, không cần nhờ agent mở data ra. Agent đi qua MCP bridge không giữ token, đúng pattern nhen. Server bind `127.0.0.1` kèm token, và là writer duy nhất vào SQLite nên không cần file lock.
 - **D21:** Vòng đời server: systemd user service là đường chạy chính, tự hồi sau restart máy. Lệnh `serve` thủ công là đường dự phòng khi service chưa cài hoặc đang debug.
 - **D22:** Panel v1 gồm ba màn: hàng đợi brief, chi tiết brief kèm journal, và wrap review theo run. Panel chỉ đọc và chốt (duyệt gate, phán quyết mục human, drop), không sửa nội dung. Tìm kiếm toàn cục hoãn, agent tìm qua MCP/API.
-- **D24:** Tool build on top của herdr app làm host chính ở giai đoạn đầu. Đây là dùng herdr app từ bên ngoài qua API/CLI của nó để mở pane, không sửa mã nguồn herdr. Phần dính herdr gom vào một lớp đệm mỏng: kiểm tra dấu hiệu trong app và mở pane chạy opencode. Lõi gồm server, DB, panel, MCP, brief và journal không biết herdr. Mã brief/run do tool server cấp, mã pane của herdr chỉ là tham chiếu tùy chọn. Host terminal thứ hai như Ghostty tính sau, chỉ thay lớp đệm, không đụng lõi.
+- **D24:** Tool build on top của herdr app làm host chính ở giai đoạn đầu.
+  - Đây là dùng herdr app từ bên ngoài qua API/CLI của nó để mở pane, không sửa mã nguồn herdr.
+  - Phần dính herdr gom vào một lớp đệm mỏng: kiểm tra dấu hiệu trong app và mở pane chạy opencode.
+  - Lõi gồm server, DB, panel, MCP, brief và journal không biết herdr.
+  - Mã brief/run do tool server cấp, mã pane của herdr chỉ là tham chiếu tùy chọn.
+  - Host terminal thứ hai như Ghostty tính sau, chỉ thay lớp đệm, không đụng lõi.
 - **D25:** Gate theo kết quả POC: phần plugin chạy trong pane quyết định trong hay ngoài herdr app bằng env herdr, rồi báo tool server gắn session với run. MCP không dựa env, mỗi tool call kiểm tra gắn kết run với session ở tool server. Ngoài herdr app ở giai đoạn đầu thì tắt toàn bộ, kể cả MCP.
 - **D26:** Vận hành run: một brief tối đa một run chưa wrap; session mới khi run cũ chưa wrap thì gắn vào run cũ; lượt mới chỉ sau khi run trước wrap hoặc đóng bỏ dở kèm reason. Chỉ session mở từ runemark mới dùng được, tự mở trong herdr app cũng tắt toàn bộ. Danh sách run của một brief tra theo mã brief, mới nhất lên đầu, hiện ở panel và MCP.
 - **D27:** User story: hiện tại một người một máy là chủ tool. Thiết kế hướng multi-machine ngay từ đầu bằng server trung tâm: một máy chạy server và giữ DB phục vụ nhiều repo, các máy khác là client nối vào qua mạng riêng, mỗi máy một token riêng. Bind mặc định loopback, mở remote qua mạng riêng khi cần. Không đồng bộ DB ngang hàng giữa các máy.
-- **D28:** Enforcement theo A1: state machine ở server là nơi duy nhất quyết định trạng thái hợp lệ. Ba cửa enforce gồm mở run chỉ cho brief ready, phân quyền panel và agent token tách bạch, và wrap bị từ chối kèm lỗi khi thiếu trạng thái hay reason, lỗi chỉ agent sang user hội ý nội dung chứ không tự điền. Trong phiên chỉ convention và nhắc pointer. Journal entry ghi nguồn gốc, refs được kiểm tra lúc đọc và gắn nhãn khi cũ.
+- **D28:** Enforcement theo A1: state machine ở server là nơi duy nhất quyết định trạng thái hợp lệ.
+  - Ba cửa enforce gồm mở run chỉ cho brief ready, phân quyền panel và agent token tách bạch, và wrap bị từ chối kèm lỗi khi thiếu trạng thái hay reason, lỗi chỉ agent sang user hội ý nội dung chứ không tự điền.
+  - Trong phiên chỉ convention và nhắc pointer.
+  - Journal entry ghi nguồn gốc, refs được kiểm tra lúc đọc và gắn nhãn khi cũ.
 - **D29:** Journal có 4 loại entry do agent ghi: `decision`, `correction`, `constraint`, `dead_end`; và nhóm sự kiện hệ thống do server tự ghi gồm start, attach, resume, gate, verify, wrap, abandon, tool_failed. Không ghi từng tool call. Enforce hai tầng: sự kiện hệ thống do máy, entry của agent ở mức acknowledge cộng nhắc, lưới đỡ ở wrap.
-- **D30:** Run là record persist trong store, gồm `id`, `brief_id`, `brief_snapshot` chụp một lần lúc gate, `opencode_session_id` và danh sách session gắn vào run, `started_at`, `wrapped_at`, `outcome` (`wrapped`, `abandoned`, `stalled`), `verify_states` chụp lúc wrap, `cwd`, `branch`, `host`, `attempt` đếm run chứ không đếm lần sửa brief. Snapshot giữ mãi, chỉ xoá kèm brief khi brief bị drop, cộng lệnh purge thủ công. Không TTL tự động.
-- **D31:** Thay D11. Source of truth là SQLite của store, tách bảng theo vòng đời: `briefs`, `runs`, `journal`, `verify_items`; liên kết bằng khóa, không gộp một bảng dẹt. Field có cấu trúc cố định là cột; list như refs, mục verify, rejected alternatives là bảng con hoặc JSON có schema, không phải text để parse lại. Format chỉ là tầng ngoài: API/MCP trả JSON, panel render từ row, export ra Markdown hoặc JSONL tùy nhu cầu. Không có file Markdown nào là store.
-- **D32:** Brief nằm trong store, gắn `project_id`, không nằm trong git nên repo public không ảnh hưởng. Project là repo, nhiều brief một project (N-1); worktree resolve về cùng project qua git common dir. Project có `id` nội bộ, `canonical_remote`, bảng `aliases`; remote đổi tên hay transfer thì so root commit hash, panel hỏi một lần để gộp alias, fork khác owner thì để human quyết. Một việc trải nhiều repo để sau bằng tầng initiative, không đổi N-1.
-- **D33:** Chia integration ba tầng. Contract gồm gate brief, run record cộng snapshot, verify hai nhóm, wrap gate trả lỗi, journal type/origin/refs, hai token tách bạch, ba thao tác human trên panel. V1 gồm seed queue, briefing, auto-attach, pointer, bốn loại entry cộng lưới wrap. Hoãn được mà không đổi schema: moment-of-action, reminder, export, search, multi-machine, Ghostty, initiative.
+- **D30:** Run là record persist trong store, gồm `id`, `brief_id`, `brief_snapshot` chụp một lần lúc gate, `opencode_session_id` và danh sách session gắn vào run, `started_at`, `wrapped_at`, `outcome` (`wrapped`, `abandoned`, `stalled`), `verify_states` chụp lúc wrap, `cwd`, `branch`, `host`, `attempt` đếm run chứ không đếm lần sửa brief.
+  - Snapshot giữ mãi, chỉ xoá kèm brief khi brief bị drop, cộng lệnh purge thủ công.
+  - Không TTL tự động.
+- **D31:** Thay D11.
+  - Source of truth là SQLite của store, tách bảng theo vòng đời: `briefs`, `runs`, `journal`, `verify_items`; liên kết bằng khóa, không gộp một bảng dẹt.
+  - Field có cấu trúc cố định là cột; list như refs, mục verify, rejected alternatives là bảng con hoặc JSON có schema, không phải text để parse lại.
+  - Format chỉ là tầng ngoài: API/MCP trả JSON, panel render từ row, export ra Markdown hoặc JSONL tùy nhu cầu.
+  - Không có file Markdown nào là store.
+- **D32:** Brief nằm trong store, gắn `project_id`, không nằm trong git nên repo public không ảnh hưởng.
+  - Project là repo, nhiều brief một project (N-1); worktree resolve về cùng project qua git common dir.
+  - Project có `id` nội bộ, `canonical_remote`, bảng `aliases`; remote đổi tên hay transfer thì so root commit hash, panel hỏi một lần để gộp alias, fork khác owner thì để human quyết.
+  - Một việc trải nhiều repo để sau bằng tầng initiative, không đổi N-1.
+- **D33:** Chia integration ba tầng.
+  - Contract gồm gate brief, run record cộng snapshot, verify hai nhóm, wrap gate trả lỗi, journal type/origin/refs, hai token tách bạch, ba thao tác human trên panel.
+  - V1 gồm seed queue, briefing, auto-attach, pointer, bốn loại entry cộng lưới wrap.
+  - Hoãn được mà không đổi schema: moment-of-action, reminder, export, search, multi-machine, Ghostty, initiative.
 - **D34:** Non-goals chỉ nêu mục đích tool không phục vụ, không so với tool ngoài: không quản lý capacity theo ngày, không task manager, không orchestration, không spec của diff, không transcript store, không memory engine, không CI hay code review, không IDE plugin, không sync hay backup.
 - **D35:** Skill viết theo router cộng reference, một nguồn schema, ví dụ tốt xấu, luật mệnh lệnh, tách khỏi AGENTS.md của repo. Skill eval v1 gồm sáu scenario và chạy trên server thật, MCP thật, skill thật, model thật, 3 lần mỗi scenario, assert từ store; pass khi mọi hard assertion đúng cả 3 lần. Chạy khi skill đổi, model đổi, trước release.
 - **D36:** Thứ tự build: store cộng state machine, rồi MCP cộng skill router, rồi skill eval sáu scenario, rồi panel ba màn. Eval phải xanh trước khi làm panel.
 - **D37:** Giữ cấu trúc 6d: một skill `work` dạng router, bốn protocol theo phase, năm reference, bốn ví dụ; 11 tool MCP với hard rule nằm trong tool description và câu lỗi; lint test kiểm tra skill khớp schema thật.
 - **D38:** System story: pointer ngắn vào instruction entry gồm brief, run, attempt, mục verify còn mở và cảnh báo lệch snapshot kèm yêu cầu hội ý nếu vật chất; không chèn brief hay journal mặc định; ngoài host hỗ trợ hoặc không có run thì không chèn gì và MCP từ chối.
-- **D39:** Tên tool là `runemark`. Lệnh: `runemark brief`, `runemark start`, `runemark log`, `runemark wrap`; alias `rk`, không dùng `rm` vì trùng lệnh xoá Unix. Env `RUNEMARK_*`, service `runemark.service`, MCP server `runemark`. Tiêu chí tên: không chứa `session`, ngắn gọn dễ gõ, không trùng các tool đang dùng hằng ngày, hợp làm tên lệnh, env var, MCP server và systemd service.
-- **D40:** Stack Bun/TypeScript toàn bộ: server, MCP, plugin, panel, eval chung một ngôn ngữ. Schema bốn bảng và state machine định nghĩa một lần bằng Zod/Valibot, suy ra type TS và JSON schema cho tool MCP. SQLite dùng `bun:sqlite` WAL. Lõi giữ TS thuần, hạn chế API riêng của Bun để còn đường lùi sang Node. Không chọn Rust vì sẽ tách schema làm hai nơi và plugin/panel/MCP vốn đã là TS.
+- **D39:** Tên tool là `runemark`.
+  - Lệnh: `runemark brief`, `runemark start`, `runemark log`, `runemark wrap`; alias `rk`, không dùng `rm` vì trùng lệnh xoá Unix.
+  - Env `RUNEMARK_*`, service `runemark.service`, MCP server `runemark`.
+  - Tiêu chí tên: không chứa `session`, ngắn gọn dễ gõ, không trùng các tool đang dùng hằng ngày, hợp làm tên lệnh, env var, MCP server và systemd service.
+- **D40:** Stack Bun/TypeScript toàn bộ: server, MCP, plugin, panel, eval chung một ngôn ngữ.
+  - Schema bốn bảng và state machine định nghĩa một lần bằng Zod/Valibot, suy ra type TS và JSON schema cho tool MCP.
+  - SQLite dùng `bun:sqlite` WAL.
+  - Lõi giữ TS thuần, hạn chế API riêng của Bun để còn đường lùi sang Node.
+  - Không chọn Rust vì sẽ tách schema làm hai nơi và plugin/panel/MCP vốn đã là TS.

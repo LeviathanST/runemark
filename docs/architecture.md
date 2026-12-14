@@ -25,13 +25,20 @@ Ba cửa enforce:
 
 2. **Phân quyền theo vai.** Panel của human và token máy của agent là hai quyền khác nhau trên cùng server. Token agent không đặt được trạng thái đạt cho mục nhóm human, không tự duyệt gate được. Server trả lỗi kèm lý do cụ thể để agent sửa tiếp.
 
-3. **Cửa ra, lúc wrap.** Server kiểm tra trước khi cho đóng run: mọi mục verify phải có trạng thái cuối hợp lệ, mục `chưa-đạt` và `chưa-kiểm` bắt buộc kèm reason, mục human bắt buộc do human chốt. Chưa đủ thì wrap bị từ chối kèm lỗi, trong đó ghi rõ mục nào chưa điền và yêu cầu agent thông báo cho user các mục này cần hội ý để quyết định nội dung. Agent không tự điền phần nội dung còn thiếu một mình, tránh bịa bằng chứng hay reason cho qua gate. Chỉ khi thiếu bằng chứng khách quan từ lệnh chạy thì agent mới tự chạy bổ sung. Quá giới hạn số vòng bị từ chối thì panel hiện run treo chờ human xử lý.
+3. **Cửa ra, lúc wrap.** Server kiểm tra trước khi cho đóng run:
+   - Mọi mục verify phải có trạng thái cuối hợp lệ.
+   - Mục `chưa-đạt` và `chưa-kiểm` bắt buộc kèm reason.
+   - Mục human bắt buộc do human chốt.
+   - Chưa đủ thì wrap bị từ chối kèm lỗi ghi rõ mục chưa điền. Agent thông báo cho user các mục này cần hội ý để quyết định nội dung, không tự điền một mình.
+   - Chỉ khi thiếu bằng chứng khách quan từ lệnh chạy thì agent mới tự chạy bổ sung.
+   - Quá giới hạn số vòng bị từ chối thì panel hiện run treo chờ human xử lý.
 
 Trong phiên, không enforce cứng:
 
 - Agent tự ghi journal ở decision point theo skill. Tự chạy bằng chứng cho mục nhóm agent.
 - Plugin trong pane nhắc một dòng pointer mỗi lượt. Pointer là một dòng ngắn chỉ về trạng thái hiện tại trên server, ví dụ: `Brief X ready, run 2 đang mở, V2 chờ human`. Không nhét toàn bộ brief vào prompt.
-- Journal entry mang refs, tức đường dẫn file kèm dòng hoặc symbol mà quyết định nói tới, ví dụ entry J-3 ghi `src/store/runs.ts:42` và lý do snapshot chụp ở gate. Khi agent đọc hoặc sửa đúng file đó trong lúc làm, plugin chèn nguyên văn rút gọn của entry, gồm mã J, quyết định, why và phương án bị loại, vào instruction entry của session. Opencode đưa khối này vào context ở bước model kế tiếp, agent nhìn thấy trước khi sửa tiếp. Không sửa file, không gửi message mới cho user. Entry gắn theo file, chuyển sang file khác thì thay entry cũ. Đây là kiểu nhắc lúc hành động của Filament, guide mục 5.13: https://raw.githubusercontent.com/invertibleMatrix/filament/main/docs/memory-guide.md
+- Journal entry mang refs, tức đường dẫn file kèm dòng hoặc symbol mà quyết định nói tới, ví dụ entry J-3 ghi `src/store/runs.ts:42` và lý do snapshot chụp ở gate.
+- Khi agent đọc hoặc sửa đúng file đó trong lúc làm, plugin chèn nguyên văn rút gọn của entry, gồm mã J, quyết định, why và phương án bị loại, vào instruction entry của session. Opencode đưa khối này vào context ở bước model kế tiếp, agent nhìn thấy trước khi sửa tiếp. Không sửa file, không gửi message mới cho user. Entry gắn theo file, chuyển sang file khác thì thay entry cũ. Đây là kiểu nhắc lúc hành động của Filament, guide mục 5.13: https://raw.githubusercontent.com/invertibleMatrix/filament/main/docs/memory-guide.md
 - Không chặn sửa code theo nghĩa của brief. Không có hook canh từng edit.
 
 Hai invariant rẻ mượn từ Filament:
@@ -114,7 +121,14 @@ Phần người dùng (D27):
 
 ### B2. System story
 
-Khi một lượt xảy ra trong run đã bind, plugin trong pane chèn một pointer ngắn vào instruction entry của session. Pointer gồm: brief slug, run id, attempt, các mục verify còn mở, và cảnh báo nếu brief hiện tại lệch snapshot lúc gate. Không chèn toàn bộ brief; agent đọc brief từ store qua MCP.
+Khi một lượt xảy ra trong run đã bind, plugin trong pane chèn một pointer ngắn vào instruction entry của session. Pointer gồm:
+
+- Brief slug.
+- Run id và attempt.
+- Các mục verify còn mở.
+- Cảnh báo nếu brief hiện tại lệch snapshot lúc gate.
+
+Không chèn toàn bộ brief; agent đọc brief từ store qua MCP.
 
 Cảnh báo lệch snapshot ghi rõ thay đổi nào, ví dụ `+V3, task edited`, và nhắc: nếu thay đổi vật chất thì hội ý human rồi ghi decision, không tự đi theo brief đã đổi.
 

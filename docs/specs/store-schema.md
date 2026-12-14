@@ -32,7 +32,12 @@ Store là nguồn sự thật duy nhất của runemark: brief, run, journal và
 | `verify_items` | `id`, `brief_id`, `code`, `group`, `text`, `state`, `evidence`, `reason`, `updated_at` | unique(`brief_id`, `code`); group là `agent` hoặc `human`; state theo enum ở spec state-machine |
 | `machines` | `id`, `label`, `token_hash`, `created_at`, `revoked_at` | `token_hash` unique |
 
-Quan hệ: một project có nhiều brief. Một brief có nhiều run, nhiều verify items và nhiều journal rows. Một run thuộc một brief và gắn được nhiều session qua các lần resume. Journal row gắn brief bắt buộc, gắn run khi phát sinh trong một run.
+Quan hệ:
+
+- Một project có nhiều brief.
+- Một brief có nhiều run, verify items và journal rows.
+- Một run thuộc một brief, gắn được nhiều session qua các lần resume.
+- Journal row bắt buộc gắn brief; gắn run khi phát sinh trong một run.
 
 Ownership ghi: server là writer duy nhất. Panel và MCP bridge đều ghi qua server, không ghi trực tiếp vào DB.
 
@@ -42,11 +47,15 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 
 ## Hợp đồng API / interface
 
-Module store cung cấp các hàm tạo, đọc, liệt kê và purge theo từng entity. Module store không có hàm sửa hoặc xoá journal row. Purge brief là hàm xoá duy nhất chạm vào journal, và nó xoá theo khóa ngoại của brief trong một transaction.
+- Module store cung cấp hàm tạo, đọc, liệt kê và purge theo entity.
+- Không có hàm sửa hoặc xoá journal row.
+- Purge brief là hàm xoá duy nhất chạm vào journal, xoá theo khóa ngoại của brief trong một transaction.
 
 ## Migration
 
-Schema version lưu trong `pragma user_version`. Migration áp theo thứ tự tăng dần lúc khởi động, mỗi bước trong một transaction riêng. Đã áp thì không quay lui tự động. Lý do và cách khôi phục nằm ở backup, thuộc câu hỏi mở bên dưới.
+- Schema version lưu trong `pragma user_version`.
+- Migration áp theo thứ tự tăng dần lúc khởi động, mỗi bước trong một transaction riêng.
+- Đã áp thì không quay lui tự động. Lý do và cách khôi phục nằm ở backup, thuộc câu hỏi mở bên dưới.
 
 ## Acceptance criteria
 
