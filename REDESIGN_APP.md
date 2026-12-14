@@ -98,7 +98,7 @@ Template:
 - Dùng template PR của repo nếu có (`.github/pull_request_template.md` hoặc tương đương).
 - Nếu repo không có, dùng template gốc bên dưới.
 - Một nguồn template, không mỗi agent một kiểu. Nếu template PR thiếu `verify` và `out`, thêm hai mục đó.
-- Nguồn đã khảo sát 2026-12-11: PR template của chuabiettengi (`.forgejo/PULL_REQUEST_TEMPLATE.md`, 79 dòng) là bản ngắn nhất trong cùng họ. ccsm chưa có PR template, nên briefs trong repo này dùng format gốc.
+- Nguồn đã khảo sát 2026-12-11: PR template của chuabiettengi (`.forgejo/PULL_REQUEST_TEMPLATE.md`, 79 dòng) là bản ngắn nhất trong cùng họ. ccsm chưa có PR template, nên brief dùng format gốc.
 
 Format gốc:
 
@@ -252,7 +252,7 @@ evidence: ...
 
 - **Q1:** Đã chốt. Gate bắt buộc cho mọi run. Xem D13. Hệ quả: cần định nghĩa "run", xem Q6.
 - **Q2:** Đã chốt serve qua HTTP server local kèm panel cho human (D20), vòng đời server dùng systemd user service cộng lệnh `serve` dự phòng (D21). Còn mở: export/backup.
-  - Đề xuất cũ, đã bị D32 thay thế: brief sống trên bề mặt review của công việc, repo cá nhân dùng `docs/briefs/`. Giờ brief nằm trong store.
+  - Đề xuất cũ, đã bị D32 thay thế: brief sống trên bề mặt review của công việc. Giờ brief nằm trong store.
 - **Q3:** Queue global hay per-repo?
   - Với local store trung tâm (D19), queue là một query toàn cục qua các brief, không cần file per-repo riêng.
 - **Q4:** Ai ghi journal và lúc nào?
@@ -529,8 +529,6 @@ Câu hỏi mở: đã chốt giữ đủ cấu trúc, xem D37.
 3. Skill eval sáu scenario: chỉ chạy được sau bước 2, và phải xanh trước khi làm panel.
 4. Panel ba màn: hàng đợi, chi tiết brief, wrap review.
 5. Sau khi bốn bước trên chạy ổn: eval mở rộng, export, multi-machine, host thứ hai.
-
-Ba brief trong `docs/briefs/` là fixture format, không phải store. Store thật là SQLite theo D31.
 
 ## 8. Tên mới
 
