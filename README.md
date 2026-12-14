@@ -13,4 +13,4 @@ Design phase. No code yet.
 - Stack: Bun + TypeScript.
 - Successor to [ccsm](https://github.com/LeviathanST/ccsm).
 
-Start with [REDESIGN_APP.md](REDESIGN_APP.md), the source of truth for decisions and open questions. The previous tool's verified lessons are in [.claude/lessons/](.claude/lessons/).
+Start with [REDESIGN_APP.md](REDESIGN_APP.md), the source of truth for decisions and open questions.
