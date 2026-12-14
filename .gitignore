@@ -1,0 +1,17 @@
+# runtime data
+.runemark/
+*.db
+*.db-shm
+*.db-wal
+
+# node
+node_modules/
+dist/
+coverage/
+
+# env
+.env
+.env.*
+
+# editor
+.DS_Store
