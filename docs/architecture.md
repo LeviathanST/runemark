@@ -1,7 +1,7 @@
 # Kiến trúc hệ thống và user story
 
 
-Hai câu này phải trả lời trước khi viết bất kỳ dòng code nào. ccsm cũ không trả lời, nên drift.
+Hai câu này phải trả lời trước khi viết bất kỳ dòng code nào. Thiếu phát biểu người dùng và mức enforce ngay từ đầu thì mỗi tính năng cộng thêm tự định hình sản phẩm, và sản phẩm trôi khỏi nhu cầu ban đầu.
 
 ## A. Kiến trúc hệ thống
 
@@ -11,17 +11,17 @@ Hai câu này phải trả lời trước khi viết bất kỳ dòng code nào.
 
 Các mức đã xét:
 
-- Chỉ convention: skill hướng dẫn agent, agent vẫn bỏ qua được. Đây là cách bản cũ chết.
+- Chỉ convention: skill hướng dẫn agent, agent vẫn bỏ qua được. Thiếu lưới đỡ bằng máy thì trạng thái trôi theo thời gian.
 - Convention cộng gate ở cửa ra vào: server chặn ở lúc mở run, lúc phân quyền và lúc wrap. Trong phiên để convention.
 - Canh từng hành động: hook chặn sửa code theo nghĩa của brief. Loại này dễ qua mặt bằng bash và sinh nghi lễ, không chọn.
 
-**Đã chốt: enforce bằng state machine ở server, không canh từng hành động. Xem D28.**
+**Enforce bằng state machine ở server, không canh từng hành động. Xem D28.**
 
 Ý tưởng một câu: server là nơi duy nhất quyết định trạng thái nào hợp lệ. Agent và panel đều gọi server. Việc server không chấp nhận thì không xảy ra, dù agent nói gì trong chat.
 
 Ba cửa enforce:
 
-1. **Cửa vào, lúc mở run.** Brief chỉ mở được run khi đã ready, tức human đã duyệt trên panel. Server từ chối tạo run cho brief draft. Session không mở từ tool thì không gắn kết được với run nào (đã chốt ở D24, D25, D26).
+1. **Cửa vào, lúc mở run.** Brief chỉ mở được run khi đã ready, tức human đã duyệt trên panel. Server từ chối tạo run cho brief draft. Session không mở từ tool thì không gắn kết được với run nào (D24, D25, D26).
 
 2. **Phân quyền theo vai.** Panel của human và token máy của agent là hai quyền khác nhau trên cùng server. Token agent không đặt được trạng thái đạt cho mục nhóm human, không tự duyệt gate được. Server trả lỗi kèm lý do cụ thể để agent sửa tiếp.
 
@@ -43,7 +43,7 @@ Không làm theo các harness khác:
 
 - Task graph tự điều phối nhiều agent trên worktree riêng. Herdr và opencode đã lo phần này.
 - Memory engine chạy embedding và tự học. Nặng, và journal tra bằng refs là đủ ở quy mô một người.
-- Thuần convention như bản cũ.
+- Thuần convention không có lưới đỡ bằng máy.
 
 Nguồn tham khảo:
 
@@ -56,8 +56,6 @@ Nguồn tham khảo:
 
 ### A2. Brief sống ở đâu?
 
-**Đã chốt: trong store, gắn project, không nằm trong git. Xem D32.**
-
 - Project là repo, không phải worktree. Nhiều brief về một project.
 - Project có `id` nội bộ, `canonical_remote`, và bảng `aliases`.
 - Remote đổi tên hoặc transfer: so root commit hash để nhận ra cùng repo, panel hỏi một lần để gộp alias.
@@ -66,15 +64,13 @@ Nguồn tham khảo:
 
 ### A3. Run có phải là object persist không?
 
-**Đã chốt: có. Run là record trong store, xem D30.**
+**Run là record trong store. Xem D30.**
 
 ### A4. Journal ở đâu và format nào?
 
-**Đã chốt: lưu trong SQLite của store, bốn bảng `briefs`, `runs`, `journal`, `verify_items`, xem D31.**
+**Lưu trong SQLite của store, bốn bảng `briefs`, `runs`, `journal`, `verify_items`. Xem D31.**
 
 ### A5. Integration nào là contract, integration nào chỉ là convenience?
-
-**Đã chốt: ba tầng. Xem D33.**
 
 **Tầng contract, thiếu là hệ thống sai:**
 
@@ -106,11 +102,11 @@ Nguồn tham khảo:
 
 **Vấn đề:** Chưa có phát biểu rõ sản phẩm này phục vụ ai, trong tình huống nào, thành công trông như thế nào. Không có phát biểu đó thì mọi feature đều có vẻ hợp lý.
 
-### B1. User story chính (cần viết)
+### B1. User story chính
 
 > Khi tôi [vừa mở một session từ tên seed], tôi muốn [agent tự soạn brief và hỏi những thứ còn thiếu], để [tôi không phải mô tả lại từ đầu và vẫn giữ được ý định khi agent sau đọc lại].
 
-Đã chốt phần người dùng (D27):
+Phần người dùng (D27):
 
 - User hiện tại là một mình bạn, một máy. Kiến trúc hướng multi-machine ngay từ đầu: một máy chạy server giữ DB trung tâm, các máy khác là client nối vào qua mạng riêng, mỗi máy một token.
 - Server trung tâm phục vụ nhiều repo. Brief gắn với repo bằng dữ liệu trong store, không cài tool vào từng repo.
@@ -142,7 +138,7 @@ Chỉ ghi mục đích tool không phục vụ, không so với tool ngoài:
 - Không phải IDE plugin hay editor.
 - Không phải công cụ đồng bộ file hay backup: export không phải sync engine.
 
-## Panel v1 (đã chốt mức tối thiểu, D22)
+## Panel v1
 
 - Hàng đợi: brief theo draft, ready, đang chạy; tiến độ verify nhóm agent và số mục chờ human.
 - Chi tiết brief: current state đầy đủ, verify hai nhóm, câu hỏi mở, timeline journal; nút duyệt gate và drop.

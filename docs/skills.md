@@ -4,7 +4,7 @@
 
 **Vấn đề:** agent chỉ biết thứ nằm trong context. Skill quá dài thì tốn token và bị bỏ qua; quá ngắn thì agent đoán sai. Cần đủ để agent làm đúng ngay lần đầu, có ví dụ, mà vẫn nhẹ.
 
-Nguyên tắc đã chốt (D35):
+Nguyên tắc (D35):
 
 - **Router cộng reference.** Một SKILL.md ngắn gồm mục đích, khi nào dùng, 5-7 hard rule, chuỗi tool call. Protocol và ví dụ chi tiết đọc khi trigger. Học từ chính repo cũ: monolith 600 dòng từng bị thay bằng router 106 dòng cộng file đọc theo nhu cầu.
 - **Một nguồn sự thật.** Schema brief, journal, verify nằm trong store và code. Skill trích dẫn tên field, không chép lại toàn bộ template. Chép là drift.
@@ -108,4 +108,3 @@ Không làm thành MCP tool: pointer, mở pane, worktree, attach session, notif
 - Thêm một test lint đọc các file skill, kiểm tra mọi tên tool và field được nhắc đều tồn tại trong schema thật, và mọi file reference được nhắc đều có trên đĩa. Chạy cùng eval.
 - Câu lỗi của tool là một phần của prompt, nên nằm trong bộ eval ở 6c.
 
-Câu hỏi mở: đã chốt giữ đủ cấu trúc, xem D37.

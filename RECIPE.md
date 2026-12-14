@@ -37,7 +37,7 @@ Chi tiết từng phase ở [docs/architecture.md](docs/architecture.md) và [do
 
 ## Cách làm
 
-Thứ tự này đã chốt ở D36. Mỗi bước có một kiểm chứng riêng; bước sau không bắt đầu khi bước trước chưa xanh.
+Thứ tự này ở D36. Mỗi bước có một kiểm chứng riêng; bước sau không bắt đầu khi bước trước chưa xanh.
 
 1. **Store và state machine.** Schema bốn bảng, luật chuyển trạng thái, gate và wrap. Spec bằng `spec-first` trước khi code. Kiểm chứng: test chuyển trạng thái sai bị từ chối, wrap thiếu reason bị từ chối.
 2. **MCP và skill router.** 11 tool, skill `work` gồm router, bốn protocol, năm reference, bốn ví dụ. Kiểm chứng: lint skill khớp schema thật.

@@ -1,40 +1,19 @@
-# Vì sao runemark: chẩn đoán ccsm cũ và nhu cầu thật
+# Bài học từ thiết kế cũ
 
-## Chẩn đoán ccsm cũ
+Các bài học dưới đây rút từ một thiết kế session registry đã dừng. Bằng chứng gốc nằm ở archive local của tác giả. Mỗi bài ghi đúng ba ý: bài học, chuyện gì xảy ra nếu không có nó, và vì sao.
 
-ccsm dừng tháng 7/2026. Không phải vì ý tưởng sai, mà vì nền tảng đã nuốt các mảnh chính.
-
-| Việc | ccsm cũ | Bây giờ |
+| Bài học | Nếu không có | Vì sao |
 |---|---|---|
-| Worktree | `src/commands/worktree.rs`, 799 dòng | `herdr worktree create/open/remove` |
-| Spawn, resume | `resume.rs` 1,351 dòng, `consumer.rs` 1,354 dòng | `opencode -s <id>`, `-c` |
-| Trạng thái sống | poll pid, agent tự khai status | `herdr agent list`: idle/working/blocked/done |
-| Điều khiển agent | ccsm-swarm, đã xóa ở v0.21.0 | `herdr agent start/prompt/wait/read` |
-| Thông báo | không có | `herdr notification` |
-| Transcript | đọc DB opencode | `opencode session list/export` |
-
-Dấu hiệu trong dữ liệu hiện tại:
-
-- 333 session: 100 `pending`, 94 `in_progress`, 164 không có `session_id` opencode.
-- 410 detail file: 163 còn template residue, 67 có 0 hoặc 1 note.
-- Integration đọc bảng `session` cũ; opencode 2.4.3 ghi `session_v2`. Bảng `session` đứng yên từ 2026-11-08.
-
-Lỗi thiết kế gốc: một record phục vụ ba vòng đời.
-
-- `WorkspaceSession` (`src/registry.rs:421`) giữ cùng lúc draft (`goal`, `scope`, `tags`), run (`session_id`, `pids`, `started`, `completed`), và plan (`group`, `depends_on`).
-- `SessionStatus` (`src/registry.rs:469`) dùng chung cho draft và run. `pending` vừa là "chưa chạy" vừa là "reset run".
-- `start` chỉ kiểm tra status, không kiểm tra brief có đủ để chạy (`src/main.rs:2271`).
-- `scope` sửa được sau khi start (`src/main.rs:2769`), nên không còn bản gốc để đối chiếu.
-- `pending` reset xóa `session_id`, `pids`, `started`, `completed`, `tags`, `group` (`src/main.rs:2737`), nhưng detail file vẫn còn.
-- `note` là lệnh thủ công (`src/main.rs:4213`). Plugin chỉ inject scope và attach session, không ghi lại gì (`plugins/opencode/ccsm-plugin.ts`).
-- Journal nằm ở `~/.ccsm/<uuid>/sessions/`, ngoài repo và ngoài git.
-- `next` chỉ chạy trong một group (`src/main.rs:3745`), không có queue toàn cục.
-
-Kết luận: ccsm cũ giữ một bản sao trạng thái bên cạnh nguồn sự thật. Bản sao luôn trôi. Phần còn giá trị là queue ý định và journal quyết định.
+| Tách vòng đời brief, run và plan thành các record riêng | Một status enum dùng cho cả draft lẫn run, start không kiểm tra nổi brief đã đủ để chạy chưa | Mỗi vòng đời có luật chuyển trạng thái riêng; gộp chung thì nhãn trạng thái không thuộc về ai |
+| Nguồn sự thật duy nhất, không giữ bản sao trạng thái cạnh hệ thống thật | Bản sao trôi ngay khi không ai cập nhật: đo được 163 trên 410 file chi tiết còn nguyên template, 100 mục kẹt ở pending | Agent và người dùng làm việc chính ở nơi khác; nhật ký tự khai không bao giờ được cập nhật đều |
+| Gate kiểm nội dung thay vì chỉ kiểm nhãn trạng thái | Session chạy với brief trống nguyên mẫu | Trạng thái là nhãn tự khai; brief đủ hay thiếu là nội dung kiểm được trên server |
+| Sửa contract phải để lại dấu vết đối chiếu được | Scope bị sửa im lặng giữa chừng, không còn mốc để biết việc đã lệch khỏi ý định ban đầu | Nếu không có snapshot lúc duyệt và journal quyết định, mọi sửa đổi đều trông hợp lệ sau khi đã xảy ra |
+| Không tự làm thứ nền tảng đã có: worktree, spawn, trạng thái sống | Một nửa codebase dành cho consumer đã chết và tính năng nền tảng tự làm, phải bảo trì theo tốc độ nền tảng đổi | Nền tảng tiến lên nuốt các tính năng đó về phía mình; tự làm là nợ bảo trì gấp đôi |
+| Journal phải nằm trong tầm đọc của agent khi làm việc | Ghi chú nằm ở kho khó tìm thì không ai ghi, file chi tiết trống template hàng loạt | Agent chỉ đọc thứ nằm trên đường làm việc của nó; kho ngoài tầm tay tương đương không tồn tại |
 
 ## Nhu cầu thật
 
-Không thay Nhen. Nhen là capacity trong ngày. Phần này là:
+Phần này gồm hai việc:
 
 1. **Queue ý định:** viết một lần, chạy sau, tự nhắc.
 2. **Journal:** vì sao chọn hướng này, để agent sau không "sửa" một quyết định có chủ đích.
