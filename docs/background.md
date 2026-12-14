@@ -1,6 +1,6 @@
 # Vì sao runemark: chẩn đoán ccsm cũ và nhu cầu thật
 
-## 1. Chẩn đoán
+## Chẩn đoán ccsm cũ
 
 ccsm dừng tháng 7/2026. Không phải vì ý tưởng sai, mà vì nền tảng đã nuốt các mảnh chính.
 
@@ -32,7 +32,7 @@ Lỗi thiết kế gốc: một record phục vụ ba vòng đời.
 
 Kết luận: ccsm cũ giữ một bản sao trạng thái bên cạnh nguồn sự thật. Bản sao luôn trôi. Phần còn giá trị là queue ý định và journal quyết định.
 
-## 2. Nhu cầu thật
+## Nhu cầu thật
 
 Không thay Nhen. Nhen là capacity trong ngày. Phần này là:
 

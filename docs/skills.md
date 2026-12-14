@@ -1,6 +1,6 @@
 # Agent-facing skills, instructions và tool surface
 
-## 6c. Agent-facing skills và instructions
+## Skills và instructions cho agent
 
 **Vấn đề:** agent chỉ biết thứ nằm trong context. Skill quá dài thì tốn token và bị bỏ qua; quá ngắn thì agent đoán sai. Cần đủ để agent làm đúng ngay lần đầu, có ví dụ, mà vẫn nhẹ.
 
@@ -37,7 +37,7 @@ Câu hỏi mở:
 - Skill viết tiếng Anh hay tiếng Việt?
 - Có cần skill riêng cho reviewer hoặc subagent không?
 
-## 6d. Skill và tool surface v1
+## Skill và tool surface v1
 
 Nguyên tắc gốc: **tool description là bề mặt luôn hiện diện, skill là hướng dẫn theo phase.** Agent thấy tool mỗi lượt; skill chỉ load khi được gọi. Vì vậy hard rule phải nằm trong tool description và error message, không chỉ nằm trong skill.
 

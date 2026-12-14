@@ -1,12 +1,11 @@
 # Kiến trúc hệ thống và user story
 
-## 6b. Kiến trúc hệ thống và user story (chưa chốt)
 
 Hai câu này phải trả lời trước khi viết bất kỳ dòng code nào. ccsm cũ không trả lời, nên drift.
 
-### A. Kiến trúc hệ thống
+## A. Kiến trúc hệ thống
 
-#### A1. Contract-driven có nên enforce agent không?
+### A1. Contract-driven có nên enforce agent không?
 
 **Vấn đề:** Brief phải đóng vai trò contract giữa human và agent. Nhưng contract ở mức nào là đủ để tránh drift, không biến thành nghi lễ?
 
@@ -55,7 +54,7 @@ Nguồn tham khảo:
 - Filament memory guide, mục 1.4 (learned item, anchor, held back, pitfall) và mục 5.13 (nhắc lúc hành động): https://raw.githubusercontent.com/invertibleMatrix/filament/main/docs/memory-guide.md
 - Filament architecture, mục 1 (layer rules) và mục 5 (ratchets test giữ docs khớp code): https://raw.githubusercontent.com/invertibleMatrix/filament/main/docs/ARCHITECTURE.md
 
-#### A2. Brief sống ở đâu?
+### A2. Brief sống ở đâu?
 
 **Đã chốt: trong store, gắn project, không nằm trong git. Xem D32.**
 
@@ -65,15 +64,15 @@ Nguồn tham khảo:
 - Repo public không còn là vấn đề, brief không bao giờ đi vào git.
 - Export Markdown là bản chụp một chiều, không phải nguồn.
 
-#### A3. Run có phải là object persist không?
+### A3. Run có phải là object persist không?
 
 **Đã chốt: có. Run là record trong store, xem D30.**
 
-#### A4. Journal ở đâu và format nào?
+### A4. Journal ở đâu và format nào?
 
 **Đã chốt: lưu trong SQLite của store, bốn bảng `briefs`, `runs`, `journal`, `verify_items`, xem D31.**
 
-#### A5. Integration nào là contract, integration nào chỉ là convenience?
+### A5. Integration nào là contract, integration nào chỉ là convenience?
 
 **Đã chốt: ba tầng. Xem D33.**
 
@@ -103,11 +102,11 @@ Nguồn tham khảo:
 - Tìm kiếm toàn cục.
 - Multi-machine, Ghostty, tầng initiative nhiều repo.
 
-### B. Thiên hướng phát triển: user story
+## B. Thiên hướng phát triển: user story
 
 **Vấn đề:** Chưa có phát biểu rõ sản phẩm này phục vụ ai, trong tình huống nào, thành công trông như thế nào. Không có phát biểu đó thì mọi feature đều có vẻ hợp lý.
 
-#### B1. User story chính (cần viết)
+### B1. User story chính (cần viết)
 
 > Khi tôi [vừa mở một session từ tên seed], tôi muốn [agent tự soạn brief và hỏi những thứ còn thiếu], để [tôi không phải mô tả lại từ đầu và vẫn giữ được ý định khi agent sau đọc lại].
 
@@ -117,7 +116,7 @@ Nguồn tham khảo:
 - Server trung tâm phục vụ nhiều repo. Brief gắn với repo bằng dữ liệu trong store, không cài tool vào từng repo.
 - Thành công, đề xuất chưa chốt: đo số lần bạn phải mô tả lại việc đã có trong brief, ghi nhận lúc wrap review. Ít dần qua các run là tool có tác dụng.
 
-#### B2. System story
+### B2. System story
 
 Khi một lượt xảy ra trong run đã bind, plugin trong pane chèn một pointer ngắn vào instruction entry của session. Pointer gồm: brief slug, run id, attempt, các mục verify còn mở, và cảnh báo nếu brief hiện tại lệch snapshot lúc gate. Không chèn toàn bộ brief; agent đọc brief từ store qua MCP.
 
@@ -129,7 +128,7 @@ Ngoài host được hỗ trợ hoặc không có run đã bind, plugin không c
 
 Phía agent, hard rule nằm trong tool description và câu lỗi; skill đọc theo phase.
 
-#### B3. Non-goals
+### B3. Non-goals
 
 Chỉ ghi mục đích tool không phục vụ, không so với tool ngoài:
 
@@ -143,7 +142,7 @@ Chỉ ghi mục đích tool không phục vụ, không so với tool ngoài:
 - Không phải IDE plugin hay editor.
 - Không phải công cụ đồng bộ file hay backup: export không phải sync engine.
 
-### Panel v1 (đã chốt mức tối thiểu, D22)
+## Panel v1 (đã chốt mức tối thiểu, D22)
 
 - Hàng đợi: brief theo draft, ready, đang chạy; tiến độ verify nhóm agent và số mục chờ human.
 - Chi tiết brief: current state đầy đủ, verify hai nhóm, câu hỏi mở, timeline journal; nút duyệt gate và drop.

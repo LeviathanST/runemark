@@ -2,8 +2,6 @@
 
 Chỉ giữ câu hỏi chưa quyết. Câu đã quyết nằm trong decisions.md.
 
-## 6. Câu hỏi mở
-
 - **Q1:** Đã chốt. Gate bắt buộc cho mọi run. Xem D13. Hệ quả: cần định nghĩa "run", xem Q6.
 - **Q2:** Đã chốt serve qua HTTP server local kèm panel cho human (D20), vòng đời server dùng systemd user service cộng lệnh `serve` dự phòng (D21). Còn mở: export/backup.
   - Đề xuất cũ, đã bị D32 thay thế: brief sống trên bề mặt review của công việc. Giờ brief nằm trong store.

@@ -2,8 +2,6 @@
 
 Mỗi dòng là một quyết định. Khi một quyết định bị thay, giữ dòng cũ và ghi dòng mới đánh dấu thay thế, như D11 và D31.
 
-## 5. Quyết định đã chốt
-
 - **D1:** Seed là tên session, không required field.
 - **D2:** Brief là task contract persist trong local store, không phải prompt ephemeral. Docs và PR body giữ output narrative.
 - **D3:** Run có hai phase: briefing read-only, gate, work.
