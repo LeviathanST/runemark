@@ -31,7 +31,7 @@ Trong phiên, không enforce cứng:
 
 - Agent tự ghi journal ở decision point theo skill. Tự chạy bằng chứng cho mục nhóm agent.
 - Plugin trong pane nhắc một dòng pointer mỗi lượt. Pointer là một dòng ngắn chỉ về trạng thái hiện tại trên server, ví dụ: `Brief X ready, run 2 đang mở, V2 chờ human`. Không nhét toàn bộ brief vào prompt.
-- Journal entry mang refs, tức đường dẫn file kèm dòng hoặc symbol mà quyết định nói tới, ví dụ entry J-3 ghi `src/registry.rs:421` và lý do không tách status khỏi run. Khi agent đọc hoặc sửa đúng file đó trong lúc làm, plugin chèn nguyên văn rút gọn của entry, gồm mã J, quyết định, why và phương án bị loại, vào instruction entry của session. Opencode đưa khối này vào context ở bước model kế tiếp, agent nhìn thấy trước khi sửa tiếp. Không sửa file, không gửi message mới cho user. Entry gắn theo file, chuyển sang file khác thì thay entry cũ. Đây là kiểu nhắc lúc hành động của Filament, guide mục 5.13: https://raw.githubusercontent.com/invertibleMatrix/filament/main/docs/memory-guide.md
+- Journal entry mang refs, tức đường dẫn file kèm dòng hoặc symbol mà quyết định nói tới, ví dụ entry J-3 ghi `src/store/runs.ts:42` và lý do snapshot chụp ở gate. Khi agent đọc hoặc sửa đúng file đó trong lúc làm, plugin chèn nguyên văn rút gọn của entry, gồm mã J, quyết định, why và phương án bị loại, vào instruction entry của session. Opencode đưa khối này vào context ở bước model kế tiếp, agent nhìn thấy trước khi sửa tiếp. Không sửa file, không gửi message mới cho user. Entry gắn theo file, chuyển sang file khác thì thay entry cũ. Đây là kiểu nhắc lúc hành động của Filament, guide mục 5.13: https://raw.githubusercontent.com/invertibleMatrix/filament/main/docs/memory-guide.md
 - Không chặn sửa code theo nghĩa của brief. Không có hook canh từng edit.
 
 Hai invariant rẻ mượn từ Filament:
@@ -39,9 +39,9 @@ Hai invariant rẻ mượn từ Filament:
 - Journal entry ghi nguồn gốc, human hay agent. Khi mâu thuẫn, lời human thắng, agent không tự ghi đè.
 - Refs trong journal được kiểm tra lúc đọc: file còn hay đã đổi, symbol còn hay mất. Cũ thì gắn nhãn đã cũ, không xóa entry.
 
-Không làm theo các harness khác:
+Không làm:
 
-- Task graph tự điều phối nhiều agent trên worktree riêng. Herdr và opencode đã lo phần này.
+- Không tự điều phối nhiều agent trên worktree riêng.
 - Memory engine chạy embedding và tự học. Nặng, và journal tra bằng refs là đủ ở quy mô một người.
 - Thuần convention không có lưới đỡ bằng máy.
 

@@ -1,6 +1,6 @@
-# Bài học từ thiết kế cũ
+# Bài học thiết kế
 
-Các bài học dưới đây rút từ một thiết kế session registry đã dừng. Bằng chứng gốc nằm ở archive local của tác giả. Mỗi bài ghi đúng ba ý: bài học, chuyện gì xảy ra nếu không có nó, và vì sao.
+Mỗi bài học ghi đúng ba ý: bài học, chuyện gì xảy ra nếu không có nó, và vì sao.
 
 | Bài học | Nếu không có | Vì sao |
 |---|---|---|

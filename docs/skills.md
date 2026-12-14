@@ -100,7 +100,7 @@ Năm reference:
 | `verify_update` | Cập nhật mục verify | Token agent bị từ chối ở nhóm human |
 | `wrap_request` | Đóng run | Trả lỗi có cấu trúc nếu thiếu trạng thái, reason, hoặc mục human chưa chốt |
 
-Không làm thành MCP tool: pointer, mở pane, worktree, attach session, notification, export, duyệt gate, chốt mục human. Mấy việc đó thuộc plugin, herdr, panel hoặc server tự làm.
+Không làm thành MCP tool: pointer, mở pane, worktree, attach session, notification, export, duyệt gate, chốt mục human. Mấy việc đó thuộc plugin, host adapter, panel hoặc server tự làm.
 
 ### Chống drift giữa skill và tool
 

@@ -1,6 +1,6 @@
 # Quyết định đã chốt
 
-Mỗi dòng là một quyết định. Khi một quyết định bị thay, giữ dòng cũ và ghi dòng mới đánh dấu thay thế, như D11 và D31.
+Mỗi dòng là một quyết định. Khi một quyết định bị thay, giữ dòng cũ và ghi dòng mới đánh dấu thay thế, như D11 và D31. Số hiệu giữ nguyên khi một dòng bị gỡ khỏi file này.
 
 - **D1:** Seed là tên session, không required field.
 - **D2:** Brief là task contract persist trong local store, không phải prompt ephemeral. Docs và PR body giữ output narrative.
@@ -13,7 +13,6 @@ Mỗi dòng là một quyết định. Khi một quyết định bị thay, gi�
 - **D9:** Decision phải link được từ điểm cám dỗ trong code/docs.
 - **D10:** Không có registry song song. Không lưu trạng thái sống trong brief.
 - **D11:** Đã bị D31 thay thế. Bản cũ: Brief và journal dùng Markdown, JSONL chỉ quay lại nếu có plugin ghi evidence/correction liên tục.
-- **D12:** Lessons ở lại ccsm làm archive local, không mang sang runemark. runemark dùng journal và spec làm bộ nhớ. Không port phần còn lại.
 - **D13:** Gate duyệt brief bắt buộc cho mọi run, kể cả review/investigate. Lý do: session nào cũng cần biết mục tiêu là gì. Không có gate thì "review" cũng trôi.
 - **D14:** Brief dùng template PR của repo nếu có; nếu không, template gốc. Một nguồn template, không mỗi agent một kiểu. Template PR thiếu `verify` và `out` thì thêm hai mục đó. `verify` theo kiểu TDD: mong muốn sau khi xong + bằng chứng cho từng mục, không chỉ liệt kê lệnh check.
 - **D15:** Trạng thái mục `verify` là enum đóng: `chưa-làm`, `đạt`, `chưa-đạt`, `chưa-kiểm`. Agent không được tự đặt tên trạng thái khác.
@@ -21,10 +20,9 @@ Mỗi dòng là một quyết định. Khi một quyết định bị thay, gi�
 - **D17:** Bổ sung D15. `verify` chia hai nhóm `agent` và `human`. Enum thêm `chờ-human`, chỉ ở nhóm human. Đạt ở nhóm human phải kèm xác nhận của human; agent tự chốt đạt ở nhóm human là không hợp lệ. Số `V` giữ nguyên khi chuyển nhóm.
 - **D18:** Journal không nằm trong PR body. PR body tự chứa narrative cho reviewer; journal là kho why-not cho agent sau, không dẫn, không chép.
 - **D19:** Toàn bộ data nằm ở local store, thuần read & write, không dựa vào git diff hay push lên repo. Hướng là DB local (SQLite) phục vụ qua MCP/server. Brief là current state ghi đè tự do; thứ cần đầy đủ là bản ghi mọi quyết định và bằng chứng để nhìn lại khi review cuối session. Không lưu version của brief.
-- **D20:** Serve qua HTTP server local kèm panel cho human. Lý do: human phải có bề mặt kiểm độc lập, không cần nhờ agent mở data ra. Agent đi qua MCP bridge không giữ token, đúng pattern nhen. Server bind `127.0.0.1` kèm token, và là writer duy nhất vào SQLite nên không cần file lock như bản cũ.
+- **D20:** Serve qua HTTP server local kèm panel cho human. Lý do: human phải có bề mặt kiểm độc lập, không cần nhờ agent mở data ra. Agent đi qua MCP bridge không giữ token, đúng pattern nhen. Server bind `127.0.0.1` kèm token, và là writer duy nhất vào SQLite nên không cần file lock.
 - **D21:** Vòng đời server: systemd user service là đường chạy chính, tự hồi sau restart máy. Lệnh `serve` thủ công là đường dự phòng khi service chưa cài hoặc đang debug.
 - **D22:** Panel v1 gồm ba màn: hàng đợi brief, chi tiết brief kèm journal, và wrap review theo run. Panel chỉ đọc và chốt (duyệt gate, phán quyết mục human, drop), không sửa nội dung. Tìm kiếm toàn cục hoãn, agent tìm qua MCP/API.
-- **D23:** Đổi tên tool, không còn gọi là ccsm. Tên đã chốt ở D39 là `runemark`. Tiêu chí: không chứa `session`, ngắn gọn dễ gõ, không trùng opencode/herdr/nhen, hợp làm tên lệnh, env var, MCP server và systemd service.
 - **D24:** Tool build on top của herdr app làm host chính ở giai đoạn đầu. Đây là dùng herdr app từ bên ngoài qua API/CLI của nó để mở pane, không sửa mã nguồn herdr. Phần dính herdr gom vào một lớp đệm mỏng: kiểm tra dấu hiệu trong app và mở pane chạy opencode. Lõi gồm server, DB, panel, MCP, brief và journal không biết herdr. Mã brief/run do tool server cấp, mã pane của herdr chỉ là tham chiếu tùy chọn. Host terminal thứ hai như Ghostty tính sau, chỉ thay lớp đệm, không đụng lõi.
 - **D25:** Gate theo kết quả POC: phần plugin chạy trong pane quyết định trong hay ngoài herdr app bằng env herdr, rồi báo tool server gắn session với run. MCP không dựa env, mỗi tool call kiểm tra gắn kết run với session ở tool server. Ngoài herdr app ở giai đoạn đầu thì tắt toàn bộ, kể cả MCP.
 - **D26:** Vận hành run: một brief tối đa một run chưa wrap; session mới khi run cũ chưa wrap thì gắn vào run cũ; lượt mới chỉ sau khi run trước wrap hoặc đóng bỏ dở kèm reason. Chỉ session mở từ runemark mới dùng được, tự mở trong herdr app cũng tắt toàn bộ. Danh sách run của một brief tra theo mã brief, mới nhất lên đầu, hiện ở panel và MCP.
@@ -40,5 +38,5 @@ Mỗi dòng là một quyết định. Khi một quyết định bị thay, gi�
 - **D36:** Thứ tự build: store cộng state machine, rồi MCP cộng skill router, rồi skill eval sáu scenario, rồi panel ba màn. Eval phải xanh trước khi làm panel.
 - **D37:** Giữ cấu trúc 6d: một skill `work` dạng router, bốn protocol theo phase, năm reference, bốn ví dụ; 11 tool MCP với hard rule nằm trong tool description và câu lỗi; lint test kiểm tra skill khớp schema thật.
 - **D38:** System story: pointer ngắn vào instruction entry gồm brief, run, attempt, mục verify còn mở và cảnh báo lệch snapshot kèm yêu cầu hội ý nếu vật chất; không chèn brief hay journal mặc định; ngoài host hỗ trợ hoặc không có run thì không chèn gì và MCP từ chối.
-- **D39:** Tên tool là `runemark`. Lệnh: `runemark brief`, `runemark start`, `runemark log`, `runemark wrap`; alias `rk`, không dùng `rm` vì trùng lệnh xoá Unix. Env `RUNEMARK_*`, service `runemark.service`, MCP server `runemark`.
+- **D39:** Tên tool là `runemark`. Lệnh: `runemark brief`, `runemark start`, `runemark log`, `runemark wrap`; alias `rk`, không dùng `rm` vì trùng lệnh xoá Unix. Env `RUNEMARK_*`, service `runemark.service`, MCP server `runemark`. Tiêu chí tên: không chứa `session`, ngắn gọn dễ gõ, không trùng các tool đang dùng hằng ngày, hợp làm tên lệnh, env var, MCP server và systemd service.
 - **D40:** Stack Bun/TypeScript toàn bộ: server, MCP, plugin, panel, eval chung một ngôn ngữ. Schema bốn bảng và state machine định nghĩa một lần bằng Zod/Valibot, suy ra type TS và JSON schema cho tool MCP. SQLite dùng `bun:sqlite` WAL. Lõi giữ TS thuần, hạn chế API riêng của Bun để còn đường lùi sang Node. Không chọn Rust vì sẽ tách schema làm hai nơi và plugin/panel/MCP vốn đã là TS.
