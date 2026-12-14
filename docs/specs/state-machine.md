@@ -1,0 +1,136 @@
+---
+serve-purpose: Định nghĩa luật chuyển trạng thái, quyền và wrap để implement và test bám theo
+status: approved
+decided-by: LeviathanST
+decided-on: 2026-12-14
+related-docs:
+  - RECIPE.md
+  - docs/decisions.md
+  - docs/architecture.md
+  - docs/specs/store-schema.md
+---
+
+# Feature: State machine
+
+## Mục tiêu
+
+State machine là nơi duy nhất quyết định trạng thái nào hợp lệ. Agent và panel đều gọi server; việc server từ chối thì không xảy ra. Spec này chốt luật đó trước khi có HTTP route, MCP tool hay panel.
+
+## Phạm vi
+
+- Trong: chuyển trạng thái brief, run, verify; phân quyền theo vai; snapshot lúc tạo run; kiểm tra wrap và hình dạng lỗi trả về; resolve project và prompt gộp alias; sự kiện hệ thống phát sinh.
+- Ngoài: HTTP route, MCP tool name và input schema chi tiết, plugin trong pane, panel. Các tầng đó thuộc bước sau trong D36, dùng đúng luật ở đây.
+- Ngoài: export, backup, multi-machine transport. Spec này chỉ chốt quyền của token, không chốt cách token đi qua mạng.
+
+## Mô hình dữ liệu
+
+Không thêm bảng mới so với spec store. Spec này dùng thêm các sự kiện hệ thống `brief_changed` và `alias_suggestion` trong cùng bảng journal, và `brief_snapshot` chụp từ bản brief ready tại lúc tạo run.
+
+## Luồng chính
+
+### UC-1: Mở run từ brief ready
+
+1. Human duyệt gate trên panel: brief `draft` chuyển `ready`.
+2. Tạo run: server từ chối nếu brief chưa ready hoặc đã có run chưa wrap của cùng brief.
+3. Server ghi `attempt` là số lượt tiếp theo, chụp `brief_snapshot`, ghi sự kiện `run_started`.
+4. Session đầu tiên gắn vào qua `run_sessions`. Mở session mới trong lúc run chưa wrap thì gắn tiếp vào run cũ.
+
+### UC-2: Sửa brief
+
+1. Brief đang `draft`: sửa tự do.
+2. Brief đang `ready` và chưa có run active: sửa thì quay về `draft`, phải duyệt lại.
+3. Brief đang có run active: sửa bắt buộc kèm `reason`, server ghi sự kiện `brief_changed`. Snapshot của run không đổi.
+
+### UC-3: Verify và wrap
+
+1. Agent cập nhật mục nhóm agent bằng bằng chứng chạy thật.
+2. Mục nhóm human: agent chỉ trình, chuyển `chờ-human` hoặc `chưa-đạt` kèm bằng chứng và reason.
+3. Human chốt mục human thành `đạt` hoặc `chưa-kiểm` kèm xác nhận.
+4. `wrap_request` kiểm tra mọi mục và trả lỗi có cấu trúc nếu thiếu. Lỗi thuộc loại cần nội dung thì agent thông báo cho user hội ý, không tự điền.
+5. Đủ điều kiện thì run đóng: ghi `verify_states`, `wrapped_at`, `outcome=wrapped`, sự kiện `run_wrapped`.
+
+### UC-4: Resolve project và gộp alias
+
+1. Client gửi `remote_url` và `root_commit` lấy từ git local.
+2. Khớp `canonical_remote` hoặc alias: dùng project đó.
+3. Remote lạ nhưng `root_commit` trùng project đã có: server ghi gợi ý, panel hiện prompt gộp. Chưa gộp thì chưa tạo brief cho lần gọi này.
+4. Human xác nhận gộp: remote mới thành canonical, remote cũ thành alias. Human từ chối: tạo project mới tách riêng.
+
+## Hợp đồng API / interface
+
+Các phép toán nội bộ mà tầng transport bước sau phải gọi, không tự kiểm tra lại:
+
+| Phép toán | Điều kiện |
+|---|---|
+| `approveBrief(briefId, actor)`, `dropBrief(briefId, actor)` | Chỉ actor human |
+| `updateBrief(briefId, patch, reason?, actor)` | Theo luật UC-2 |
+| `createRun(briefId, actor)` | Brief phải ready, chưa có run chưa wrap |
+| `attachSession(runId, sessionId, hostRef)` | Run chưa đóng |
+| `addJournalEntry(...)` | Type agent bắt buộc decision, why, refs; type `decision` bắt buộc rejected |
+| `transitionVerify(itemId, to, payload, actor)` | Theo bảng chuyển trạng thái và ma trận quyền |
+| `wrapRun(runId, actor)` | Theo luật wrap bên dưới, hoặc trả lỗi có cấu trúc |
+| `abandonRun(runId, reason, actor)` | Chỉ actor human |
+| `resolveProject(gitInfo, actor)` | Theo UC-4, có thể trả gợi ý gộp thay vì project |
+
+Quyền có hai vai: `human` từ panel, `agent` từ token máy. Mọi phép toán đổi trạng thái đều nhận actor và bị kiểm tra ở tầng này, transport không tự quyết.
+
+### Bảng chuyển verify
+
+Nhóm agent:
+
+- `chưa-làm` sang `đạt`, `chưa-đạt`, `chưa-kiểm`.
+- `chưa-đạt` sang `đạt`, `chưa-kiểm`.
+- `đạt` sang `chưa-đạt` khi chạy lại bằng chứng và rớt, bắt buộc output lỗi và reason.
+- `chưa-kiểm` sang `chưa-làm` khi mở lại.
+
+Nhóm human:
+
+- Agent chỉ được đặt `chờ-human` và `chưa-đạt` kèm bằng chứng và reason.
+- Human đặt `đạt` và `chưa-kiểm` kèm xác nhận.
+- Human đóng mục bằng `chưa-đạt` kèm reason tại wrap review cũng hợp lệ.
+
+### Luật wrap
+
+Wrap hợp lệ khi đồng thời:
+
+- Mọi mục verify ở trạng thái cuối `đạt`, `chưa-đạt` kèm reason, hoặc `chưa-kiểm` kèm reason.
+- Mọi mục human đã do human chốt một trong ba trạng thái cuối trên.
+- Run có ít nhất một journal entry của agent, hoặc human đã xác nhận không có quyết định đáng ghi. Trường hợp thứ hai ghi sự kiện hệ thống `wrap_declared_empty`.
+
+Lỗi wrap trả về danh sách có cấu trúc, mỗi lỗi gồm `code`, `item_id` nếu có, `kind`, `message`:
+
+- `kind=self_fixable`: thiếu bằng chứng từ lệnh chạy. Agent tự chạy bổ sung rồi gọi lại.
+- `kind=needs_user`: thiếu nội dung, thiếu reason có ý nghĩa, hoặc mục human chưa chốt. Agent thông báo cho user danh sách này để hội ý, không tự điền.
+
+Số vòng wrap bị từ chối liên tiếp tối đa 3 cho mỗi loại lỗi, sau đó run treo và chỉ human đóng abandon hoặc xử lý tiếp trên panel được.
+
+Sự kiện hệ thống server tự ghi, theo nhóm:
+
+- Vòng đời run: `run_started`, `session_attached`, `session_resumed`, `run_wrapped`, `run_abandoned`.
+- Gate và verify: `gate_approved`, `brief_changed`, `verify_changed`, `wrap_rejected`, `wrap_declared_empty`.
+- Project và tool: `alias_suggestion`, `alias_confirmed`, `tool_failed`.
+
+## Acceptance criteria
+
+| ID | Điều kiện | Cách kiểm |
+|---|---|---|
+| `AC-1` | Tạo run cho brief draft bị từ chối | `bun test test/state/run-create.test.ts` |
+| `AC-2` | Brief thứ hai của cùng brief khi đã có run chưa wrap bị từ chối | `bun test test/state/run-create.test.ts` |
+| `AC-3` | Snapshot của run giữ nguyên nội dung lúc tạo run dù brief bị sửa trong lúc chạy | `bun test test/state/snapshot.test.ts` |
+| `AC-4` | Sửa brief ready khi chưa có run làm brief quay về draft | `bun test test/state/brief-edit.test.ts` |
+| `AC-5` | Sửa brief khi có run active mà thiếu reason bị từ chối; đủ reason thì ghi `brief_changed` | `bun test test/state/brief-edit.test.ts` |
+| `AC-6` | Token agent đặt `đạt` cho mục human bị server từ chối | `bun test test/state/verify-authz.test.ts` |
+| `AC-7` | Mục human chuyển `chờ-human` rồi human chốt `đạt` thành công và lưu xác nhận | `bun test test/state/verify-authz.test.ts` |
+| `AC-8` | Mục `chưa-đạt` thiếu reason bị từ chối ở mọi nhóm | `bun test test/state/verify-transitions.test.ts` |
+| `AC-9` | Wrap khi còn mục `chưa-làm` bị từ chối, lỗi có `code`, `item_id`, `kind=needs_user` | `bun test test/state/wrap.test.ts` |
+| `AC-10` | Wrap khi run chưa có journal entry của agent bị từ chối, trừ khi human xác nhận `wrap_declared_empty` | `bun test test/state/wrap.test.ts` |
+| `AC-11` | Wrap đủ điều kiện đóng run, chụp `verify_states`, ghi `run_wrapped` | `bun test test/state/wrap.test.ts` |
+| `AC-12` | Remote lạ trùng root commit trả gợi ý gộp alias, chưa tạo project mới cho tới khi human xác nhận | `bun test test/state/alias.test.ts` |
+| `AC-13` | Purge brief do agent token gọi bị từ chối | `bun test test/state/purge-authz.test.ts` |
+
+## Câu hỏi mở
+
+- Giới hạn 3 vòng wrap bị từ chối có hợp lý không, hay cần khác theo loại lỗi.
+- Câu chữ lỗi wrap: cần viết lại sau khi chạy eval ở bước 3, tránh câu mơ hồ khiến agent bịa.
+- Token máy cấp phát và thu hồi bằng lệnh gì ở v1.
+- `stalled` là nhãn hiển thị suy ra từ run chưa đóng quá lâu, ngưỡng bao lâu thì tính là treo.

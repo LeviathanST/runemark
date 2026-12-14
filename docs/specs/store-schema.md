@@ -1,0 +1,80 @@
+---
+serve-purpose: Định nghĩa schema SQLite của store runemark để implement và test bám theo
+status: approved
+decided-by: LeviathanST
+decided-on: 2026-12-14
+related-docs:
+  - RECIPE.md
+  - docs/decisions.md
+  - docs/architecture.md
+---
+
+# Feature: Store schema
+
+## Mục tiêu
+
+Store là nguồn sự thật duy nhất của runemark: brief, run, journal và verify items đều nằm ở đây, không nằm trong file của repo người dùng. Spec này chốt cấu trúc đó để bước code đầu tiên không tự ý đổi hình dạng dữ liệu.
+
+## Phạm vi
+
+- Trong: bảy bảng gồm projects, project_aliases, briefs, runs, run_sessions, journal, verify_items, machines; khóa ngoại, unique, index; cơ chế migration đi tới; quy tắc purge.
+- Ngoài: HTTP route, MCP tool, plugin, panel. Các tầng đó thuộc spec sau.
+- Ngoài: export và backup. Chỉ chốt chỗ dữ liệu nằm, chưa chốt cách sao lưu.
+
+## Mô hình dữ liệu
+
+| Bảng | Trường chính | Ràng buộc |
+|---|---|---|
+| `projects` | `id`, `canonical_remote`, `root_commit`, `created_at`, `updated_at` | `canonical_remote` unique |
+| `project_aliases` | `project_id`, `remote_url`, `created_at` | `remote_url` unique |
+| `briefs` | `id`, `project_id`, `slug`, `status`, `task`, `why`, `context`, `out`, `open`, `created_at`, `updated_at`, `ready_at` | unique(`project_id`, `slug`); status là `draft`, `ready`, `dropped` |
+| `runs` | `id`, `brief_id`, `attempt`, `brief_snapshot`, `verify_states`, `started_at`, `wrapped_at`, `outcome`, `cwd`, `branch`, `host`, `machine_id` | unique(`brief_id`, `attempt`); `brief_snapshot` là JSON chụp nội dung brief đã duyệt; `verify_states` là JSON chụp lúc wrap, null cho tới khi wrap |
+| `run_sessions` | `run_id`, `opencode_session_id`, `host_ref`, `attached_at` | primary key(`run_id`, `opencode_session_id`) |
+| `journal` | `id`, `brief_id`, `run_id`, `type`, `origin`, `refs`, `decision`, `why`, `rejected`, `evidence`, `created_at` | `refs` là mảng chuỗi; entry của agent bắt buộc `decision` và `why`; type `decision` bắt buộc thêm `rejected` |
+| `verify_items` | `id`, `brief_id`, `code`, `group`, `text`, `state`, `evidence`, `reason`, `updated_at` | unique(`brief_id`, `code`); group là `agent` hoặc `human`; state theo enum ở spec state-machine |
+| `machines` | `id`, `label`, `token_hash`, `created_at`, `revoked_at` | `token_hash` unique |
+
+Quan hệ:
+
+- Một project có nhiều brief.
+- Một brief có nhiều run, verify items và journal rows.
+- Một run thuộc một brief, gắn được nhiều session qua các lần resume.
+- Journal row bắt buộc gắn brief; gắn run khi phát sinh trong một run.
+
+Ownership ghi: server là writer duy nhất. Panel và MCP bridge đều ghi qua server, không ghi trực tiếp vào DB.
+
+## Luồng chính
+
+Không có luồng người dùng ở spec này. Store chỉ được đụng qua module nội bộ của server.
+
+## Hợp đồng API / interface
+
+- Module store cung cấp hàm tạo, đọc, liệt kê và purge theo entity.
+- Không có hàm sửa hoặc xoá journal row.
+- Purge brief là hàm xoá duy nhất chạm vào journal, xoá theo khóa ngoại của brief trong một transaction.
+
+## Migration
+
+- Schema version lưu trong `pragma user_version`.
+- Migration áp theo thứ tự tăng dần lúc khởi động, mỗi bước trong một transaction riêng.
+- Đã áp thì không quay lui tự động. Lý do và cách khôi phục nằm ở backup, thuộc câu hỏi mở bên dưới.
+
+## Acceptance criteria
+
+| ID | Điều kiện | Cách kiểm |
+|---|---|---|
+| `AC-1` | DB trống khởi tạo lên schema version 1 gồm đủ bảy bảng và các unique đã liệt kê | `bun test test/store/schema.test.ts` |
+| `AC-2` | Purge một brief xoá brief đó cùng runs, run_sessions, journal rows và verify items của nó, không đụng brief khác | `bun test test/store/purge.test.ts` |
+| `AC-3` | Slug trùng trong cùng project bị từ chối, slug khác project được chấp nhận | `bun test test/store/briefs.test.ts` |
+| `AC-4` | Hai run của cùng brief không có cùng số `attempt` | `bun test test/store/runs.test.ts` |
+| `AC-5` | Journal row thiếu `decision` hoặc `why`, hoặc type `decision` thiếu `rejected`, bị từ chối trước khi ghi | `bun test test/store/journal.test.ts` |
+| `AC-6` | `refs` không phải mảng chuỗi bị từ chối trước khi ghi | `bun test test/store/journal.test.ts` |
+| `AC-7` | Module store không xuất hàm sửa hay xoá journal row | Kiểm tra surface module trong `test/store/journal.test.ts` |
+| `AC-8` | Migration giả lập bước 2 chạy sau bước 1 giữ nguyên dữ liệu cũ; migration lỗi giữa chừng quay lại đúng version trước | `bun test test/store/migrations.test.ts` |
+
+## Câu hỏi mở
+
+- Format id: ULID hay UUID. Đề xuất ULID vì sắp xếp theo thời gian.
+- Trần độ dài cho `evidence` và mỗi phần tử của `refs`.
+- `brief_snapshot` và `verify_states` lưu JSON cột hay bảng con. Đề xuất JSON cột vì chỉ đọc một lần lúc wrap review.
+- Backup DB: tần suất, nơi lưu, và khôi phục khi migration lỗi. Chưa quyết ở spec này.
