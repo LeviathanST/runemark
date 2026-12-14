@@ -13,4 +13,4 @@ Design phase. No code yet.
 - Stack: Bun + TypeScript.
 - Successor to [ccsm](https://github.com/LeviathanST/ccsm).
 
-Start with [REDESIGN_APP.md](REDESIGN_APP.md), the source of truth for decisions and open questions.
+Start with [RECIPE.md](RECIPE.md). Details live in [docs/](docs/index.md).
