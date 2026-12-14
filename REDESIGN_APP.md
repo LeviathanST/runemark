@@ -218,7 +218,7 @@ evidence: ...
 - **D9:** Decision phải link được từ điểm cám dỗ trong code/docs.
 - **D10:** Không có registry song song. Không lưu trạng thái sống trong brief.
 - **D11:** Đã bị D31 thay thế. Bản cũ: Brief và journal dùng Markdown, JSONL chỉ quay lại nếu có plugin ghi evidence/correction liên tục.
-- **D12:** Giữ `.claude/lessons/` và `learned-lesson-issue`. Không port phần còn lại.
+- **D12:** Lessons ở lại ccsm làm archive local, không mang sang runemark. runemark dùng journal và spec làm bộ nhớ. Không port phần còn lại.
 - **D13:** Gate duyệt brief bắt buộc cho mọi run, kể cả review/investigate. Lý do: session nào cũng cần biết mục tiêu là gì. Không có gate thì "review" cũng trôi.
 - **D14:** Brief dùng template PR của repo nếu có; nếu không, template gốc. Một nguồn template, không mỗi agent một kiểu. Template PR thiếu `verify` và `out` thì thêm hai mục đó. `verify` theo kiểu TDD: mong muốn sau khi xong + bằng chứng cho từng mục, không chỉ liệt kê lệnh check.
 - **D15:** Trạng thái mục `verify` là enum đóng: `chưa-làm`, `đạt`, `chưa-đạt`, `chưa-kiểm`. Agent không được tự đặt tên trạng thái khác.
