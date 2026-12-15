@@ -56,7 +56,7 @@ Mỗi dòng là một quyết định. Khi một quyết định bị thay, gi�
 - **D34:** Non-goals chỉ nêu mục đích tool không phục vụ, không so với tool ngoài: không quản lý capacity theo ngày, không task manager, không orchestration, không spec của diff, không transcript store, không memory engine, không CI hay code review, không IDE plugin, không sync hay backup.
 - **D35:** Skill viết theo router cộng reference, một nguồn schema, ví dụ tốt xấu, luật mệnh lệnh, tách khỏi AGENTS.md của repo. Skill eval v1 gồm sáu scenario và chạy trên server thật, MCP thật, skill thật, model thật, 3 lần mỗi scenario, assert từ store; pass khi mọi hard assertion đúng cả 3 lần. Chạy khi skill đổi, model đổi, trước release.
 - **D36:** Thứ tự build: store cộng state machine, rồi MCP cộng skill router, rồi skill eval sáu scenario, rồi panel ba màn. Eval phải xanh trước khi làm panel.
-- **D37:** Giữ cấu trúc 6d: một skill `work` dạng router, bốn protocol theo phase, năm reference, bốn ví dụ; 11 tool MCP với hard rule nằm trong tool description và câu lỗi; lint test kiểm tra skill khớp schema thật.
+- **D37:** Giữ cấu trúc 6d: một skill `work` dạng router, bốn protocol theo phase, năm reference, bốn ví dụ; 12 tool MCP với hard rule nằm trong tool description và câu lỗi; lint test kiểm tra skill khớp schema thật.
 - **D38:** System story: pointer ngắn vào instruction entry gồm brief, run, attempt, mục verify còn mở và cảnh báo lệch snapshot kèm yêu cầu hội ý nếu vật chất; không chèn brief hay journal mặc định; ngoài host hỗ trợ hoặc không có run thì không chèn gì và MCP từ chối.
 - **D39:** Tên tool là `runemark`.
   - Lệnh: `runemark brief`, `runemark start`, `runemark log`, `runemark wrap`; alias `rk`, không dùng `rm` vì trùng lệnh xoá Unix.

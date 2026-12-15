@@ -1,5 +1,7 @@
 import type { Database } from "bun:sqlite";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 import type {
   Brief,
   BriefStatus,
@@ -8,6 +10,7 @@ import type {
   Project,
   Run,
   RunOutcome,
+  StaleRef,
   VerifyGroup,
   VerifyItem,
   VerifyState,
@@ -423,6 +426,22 @@ export function attachSession(
   return { attached: true, resumed: false };
 }
 
+export function listSessionsByRun(
+  db: Database,
+  runId: string,
+): { opencodeSessionId: string; hostRef: string; attachedAt: string }[] {
+  const rows = db
+    .query(
+      "SELECT opencode_session_id, host_ref, attached_at FROM run_sessions WHERE run_id = ? ORDER BY attached_at ASC",
+    )
+    .all(runId) as { opencode_session_id: string; host_ref: string; attached_at: string }[];
+  return rows.map((row) => ({
+    opencodeSessionId: row.opencode_session_id,
+    hostRef: row.host_ref,
+    attachedAt: row.attached_at,
+  }));
+}
+
 const AGENT_JOURNAL_TYPES: JournalType[] = ["decision", "correction", "constraint", "dead_end"];
 
 export function isAgentJournalType(type: JournalType): boolean {
@@ -579,6 +598,76 @@ export function countAgentJournal(db: Database, runId: string): number {
     )
     .get(runId) as { count: number };
   return row.count;
+}
+
+function refFilePath(ref: string): string {
+  const match = /^(.*):\d+(?::\d+)?$/.exec(ref);
+  return match ? match[1] : ref;
+}
+
+function isPathRef(ref: string): boolean {
+  const path = refFilePath(ref);
+  return path.includes("/") || /\.[A-Za-z0-9]+$/.test(path);
+}
+
+function anchorPath(path: string, baseDir: string): string {
+  return isAbsolute(path) ? path : resolve(baseDir, path);
+}
+
+function hashFile(absolutePath: string): string | null {
+  try {
+    return createHash("sha256").update(readFileSync(absolutePath)).digest("hex");
+  } catch {
+    return null;
+  }
+}
+
+export function recordAnchors(db: Database, journalId: string, refs: string[], baseDir: string): void {
+  const at = now();
+  for (const ref of refs) {
+    if (!isPathRef(ref)) continue;
+    const path = refFilePath(ref);
+    const hash = hashFile(anchorPath(path, baseDir));
+    db.query(
+      `INSERT OR REPLACE INTO journal_anchors
+        (journal_id, ref, path, hash, exists_at_write, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(journalId, ref, path, hash, hash ? 1 : 0, at);
+  }
+}
+
+export function checkAnchors(db: Database, journalId: string, baseDir: string): StaleRef[] {
+  const rows = db
+    .query("SELECT ref, path, hash FROM journal_anchors WHERE journal_id = ?")
+    .all(journalId) as { ref: string; path: string; hash: string | null }[];
+  const stale: StaleRef[] = [];
+
+  for (const row of rows) {
+    const current = hashFile(anchorPath(row.path, baseDir));
+    if (row.hash === null) {
+      if (current === null) stale.push({ ref: row.ref, status: "missing" });
+      else stale.push({ ref: row.ref, status: "appeared" });
+      continue;
+    }
+    if (current === null) {
+      stale.push({ ref: row.ref, status: "missing" });
+      continue;
+    }
+    if (current !== row.hash) stale.push({ ref: row.ref, status: "changed" });
+  }
+  return stale;
+}
+
+export function staleRefsForEntry(db: Database, entry: JournalEntry, baseDir: string): StaleRef[] {
+  const anchors = db
+    .query("SELECT ref FROM journal_anchors WHERE journal_id = ?")
+    .all(entry.id) as { ref: string }[];
+  const anchored = new Set(anchors.map((row) => row.ref));
+  const stale = checkAnchors(db, entry.id, baseDir);
+  for (const ref of entry.refs) {
+    if (isPathRef(ref) && !anchored.has(ref)) stale.push({ ref, status: "no_anchor" });
+  }
+  return stale;
 }
 
 export function createVerifyItem(

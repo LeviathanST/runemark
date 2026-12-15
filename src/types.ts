@@ -106,3 +106,8 @@ export type GitInfo = {
   remote: string;
   rootCommit: string;
 };
+
+export type StaleRef = {
+  ref: string;
+  status: "changed" | "missing" | "appeared" | "no_anchor";
+};
