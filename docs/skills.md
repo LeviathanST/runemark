@@ -83,7 +83,7 @@ Năm reference:
 - `errors.md`: các câu lỗi wrap và việc phải làm, không được bịa.
 - `tools.md`: danh sách tool, input, khi nào gọi.
 
-### Tool surface: 11 tool MCP
+### Tool surface: 12 tool MCP
 
 | Tool | Khi gọi | Luật cứng |
 |---|---|---|

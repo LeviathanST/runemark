@@ -267,8 +267,14 @@ function callTool(name: string, args: Record<string, unknown>): unknown {
         agent,
         args.reason as string | undefined,
       );
-    case "brief_submit":
+    case "brief_submit": {
+      const brief = getBrief(db, String(args.briefId));
+      if (!brief) throw new StateError("brief_not_found", "needs_user", "brief not found");
+      if (brief.status !== "draft") {
+        throw new StateError("brief_not_draft", "needs_user", "Only a draft brief can be submitted");
+      }
       return { status: "needs_user", message: "Ask the human to approve the brief in the CLI or panel." };
+    }
     case "run_start":
       return startRun(db, String(args.briefId), agent, {
         cwd: args.cwd as string | undefined,
