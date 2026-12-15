@@ -1,0 +1,651 @@
+import type { Database } from "bun:sqlite";
+import { randomUUID } from "node:crypto";
+import type {
+  Brief,
+  BriefStatus,
+  JournalEntry,
+  JournalType,
+  Project,
+  Run,
+  RunOutcome,
+  VerifyGroup,
+  VerifyItem,
+  VerifyState,
+  ActorKind,
+} from "../types.ts";
+
+export class StoreError extends Error {
+  code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "StoreError";
+    this.code = code;
+  }
+}
+
+export const EVIDENCE_MAX = 8 * 1024;
+export const REFS_MAX = 20;
+export const REF_MAX = 500;
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function parseRefs(raw: string): string[] {
+  try {
+    const value = JSON.parse(raw);
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+type ProjectRow = {
+  id: string;
+  canonical_remote: string;
+  root_commit: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+function mapProject(row: ProjectRow): Project {
+  return {
+    id: row.id,
+    canonicalRemote: row.canonical_remote,
+    rootCommit: row.root_commit,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+type BriefRow = {
+  id: string;
+  project_id: string;
+  slug: string;
+  status: BriefStatus;
+  task: string;
+  why: string;
+  context: string;
+  out: string;
+  open: string;
+  created_at: string;
+  updated_at: string;
+  ready_at: string | null;
+};
+
+function mapBrief(row: BriefRow): Brief {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    slug: row.slug,
+    status: row.status,
+    task: row.task,
+    why: row.why,
+    context: row.context,
+    out: row.out,
+    open: row.open,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    readyAt: row.ready_at,
+  };
+}
+
+type RunRow = {
+  id: string;
+  brief_id: string;
+  attempt: number;
+  brief_snapshot: string;
+  verify_states: string | null;
+  started_at: string;
+  wrapped_at: string | null;
+  outcome: RunOutcome | null;
+  cwd: string;
+  branch: string;
+  host: string;
+  machine_id: string | null;
+};
+
+function mapRun(row: RunRow): Run {
+  return {
+    id: row.id,
+    briefId: row.brief_id,
+    attempt: row.attempt,
+    briefSnapshot: row.brief_snapshot,
+    verifyStates: row.verify_states,
+    startedAt: row.started_at,
+    wrappedAt: row.wrapped_at,
+    outcome: row.outcome,
+    cwd: row.cwd,
+    branch: row.branch,
+    host: row.host,
+    machineId: row.machine_id,
+  };
+}
+
+type JournalRow = {
+  id: string;
+  project_id: string | null;
+  brief_id: string | null;
+  run_id: string | null;
+  type: JournalType;
+  origin: ActorKind;
+  refs: string;
+  decision: string;
+  why: string;
+  rejected: string;
+  evidence: string;
+  created_at: string;
+};
+
+function mapJournal(row: JournalRow): JournalEntry {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    briefId: row.brief_id,
+    runId: row.run_id,
+    type: row.type,
+    origin: row.origin,
+    refs: parseRefs(row.refs),
+    decision: row.decision,
+    why: row.why,
+    rejected: row.rejected,
+    evidence: row.evidence,
+    createdAt: row.created_at,
+  };
+}
+
+type VerifyRow = {
+  id: string;
+  brief_id: string;
+  code: string;
+  group_name: VerifyGroup;
+  text: string;
+  state: VerifyState;
+  evidence: string;
+  reason: string;
+  updated_at: string;
+};
+
+function mapVerify(row: VerifyRow): VerifyItem {
+  return {
+    id: row.id,
+    briefId: row.brief_id,
+    code: row.code,
+    group: row.group_name,
+    text: row.text,
+    state: row.state,
+    evidence: row.evidence,
+    reason: row.reason,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function createProject(
+  db: Database,
+  input: { remote: string; rootCommit?: string | null },
+): Project {
+  const id = randomUUID();
+  const at = now();
+  db.query(
+    "INSERT INTO projects (id, canonical_remote, root_commit, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+  ).run(id, input.remote, input.rootCommit ?? null, at, at);
+  return getProject(db, id)!;
+}
+
+export function getProject(db: Database, id: string): Project | null {
+  const row = db.query("SELECT * FROM projects WHERE id = ?").get(id) as ProjectRow | null;
+  return row ? mapProject(row) : null;
+}
+
+export function findProjectByRemote(db: Database, remote: string): Project | null {
+  const row = db
+    .query(
+      `SELECT p.* FROM projects p
+       LEFT JOIN project_aliases a ON a.project_id = p.id
+       WHERE p.canonical_remote = ? OR a.remote_url = ?
+       LIMIT 1`,
+    )
+    .get(remote, remote) as ProjectRow | null;
+  return row ? mapProject(row) : null;
+}
+
+export function findProjectByRootCommit(db: Database, rootCommit: string): Project | null {
+  const row = db
+    .query("SELECT * FROM projects WHERE root_commit = ? ORDER BY created_at LIMIT 1")
+    .get(rootCommit) as ProjectRow | null;
+  return row ? mapProject(row) : null;
+}
+
+export function addAlias(db: Database, projectId: string, remote: string): void {
+  db.query("INSERT INTO project_aliases (project_id, remote_url, created_at) VALUES (?, ?, ?)").run(
+    projectId,
+    remote,
+    now(),
+  );
+}
+
+export function confirmAlias(db: Database, projectId: string, newRemote: string): Project {
+  const project = getProject(db, projectId);
+  if (!project) throw new StoreError("project_not_found", `project ${projectId} not found`);
+  const apply = db.transaction(() => {
+    db.query("DELETE FROM project_aliases WHERE remote_url = ?").run(newRemote);
+    db.query("INSERT OR IGNORE INTO project_aliases (project_id, remote_url, created_at) VALUES (?, ?, ?)").run(
+      projectId,
+      project.canonicalRemote,
+      now(),
+    );
+    db.query("UPDATE projects SET canonical_remote = ?, updated_at = ? WHERE id = ?").run(
+      newRemote,
+      now(),
+      projectId,
+    );
+  });
+  apply();
+  return getProject(db, projectId)!;
+}
+
+export function createBrief(
+  db: Database,
+  input: {
+    projectId: string;
+    slug: string;
+    task: string;
+    why: string;
+    context?: string;
+    out?: string;
+    open?: string;
+  },
+): Brief {
+  const id = randomUUID();
+  const at = now();
+  db.query(
+    `INSERT INTO briefs
+      (id, project_id, slug, status, task, why, context, out, open, created_at, updated_at, ready_at)
+     VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, NULL)`,
+  ).run(
+    id,
+    input.projectId,
+    input.slug,
+    input.task,
+    input.why,
+    input.context ?? "",
+    input.out ?? "",
+    input.open ?? "",
+    at,
+    at,
+  );
+  return getBrief(db, id)!;
+}
+
+export function getBrief(db: Database, id: string): Brief | null {
+  const row = db.query("SELECT * FROM briefs WHERE id = ?").get(id) as BriefRow | null;
+  return row ? mapBrief(row) : null;
+}
+
+export function listBriefs(db: Database, projectId?: string): Brief[] {
+  const rows = projectId
+    ? (db.query("SELECT * FROM briefs WHERE project_id = ? ORDER BY created_at DESC").all(projectId) as BriefRow[])
+    : (db.query("SELECT * FROM briefs ORDER BY created_at DESC").all() as BriefRow[]);
+  return rows.map(mapBrief);
+}
+
+export type BriefPatch = Partial<
+  Pick<Brief, "slug" | "task" | "why" | "context" | "out" | "open" | "status" | "readyAt">
+>;
+
+export function updateBriefFields(db: Database, id: string, patch: BriefPatch): Brief {
+  const columns: string[] = [];
+  const values: (string | null)[] = [];
+  const fieldMap: Record<keyof BriefPatch, string> = {
+    slug: "slug",
+    task: "task",
+    why: "why",
+    context: "context",
+    out: "out",
+    open: "open",
+    status: "status",
+    readyAt: "ready_at",
+  };
+
+  for (const key of Object.keys(fieldMap) as (keyof BriefPatch)[]) {
+    if (patch[key] === undefined) continue;
+    columns.push(`${fieldMap[key]} = ?`);
+    values.push(patch[key] as string | null);
+  }
+
+  if (!columns.length) return getBrief(db, id)!;
+  columns.push("updated_at = ?");
+  values.push(now());
+  db.query(`UPDATE briefs SET ${columns.join(", ")} WHERE id = ?`).run(...values, id);
+  return getBrief(db, id)!;
+}
+
+export function purgeBrief(db: Database, id: string): void {
+  db.query("DELETE FROM briefs WHERE id = ?").run(id);
+}
+
+export function createRun(
+  db: Database,
+  input: {
+    briefId: string;
+    attempt: number;
+    briefSnapshot: string;
+    cwd?: string;
+    branch?: string;
+    host?: string;
+    machineId?: string | null;
+  },
+): Run {
+  const id = randomUUID();
+  db.query(
+    `INSERT INTO runs
+      (id, brief_id, attempt, brief_snapshot, verify_states, started_at, wrapped_at, outcome, cwd, branch, host, machine_id)
+     VALUES (?, ?, ?, ?, NULL, ?, NULL, NULL, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.briefId,
+    input.attempt,
+    input.briefSnapshot,
+    now(),
+    input.cwd ?? "",
+    input.branch ?? "",
+    input.host ?? "",
+    input.machineId ?? null,
+  );
+  return getRun(db, id)!;
+}
+
+export function getRun(db: Database, id: string): Run | null {
+  const row = db.query("SELECT * FROM runs WHERE id = ?").get(id) as RunRow | null;
+  return row ? mapRun(row) : null;
+}
+
+export function listRunsByBrief(db: Database, briefId: string): Run[] {
+  const rows = db
+    .query("SELECT * FROM runs WHERE brief_id = ? ORDER BY attempt DESC")
+    .all(briefId) as RunRow[];
+  return rows.map(mapRun);
+}
+
+export function getActiveRun(db: Database, briefId: string): Run | null {
+  const row = db
+    .query("SELECT * FROM runs WHERE brief_id = ? AND wrapped_at IS NULL ORDER BY attempt DESC LIMIT 1")
+    .get(briefId) as RunRow | null;
+  return row ? mapRun(row) : null;
+}
+
+export function nextAttempt(db: Database, briefId: string): number {
+  const row = db.query("SELECT COALESCE(MAX(attempt), 0) AS max_attempt FROM runs WHERE brief_id = ?").get(briefId) as {
+    max_attempt: number;
+  };
+  return row.max_attempt + 1;
+}
+
+export function updateRun(
+  db: Database,
+  id: string,
+  patch: Partial<Pick<Run, "verifyStates" | "wrappedAt" | "outcome">>,
+): Run {
+  const columns: string[] = [];
+  const values: (string | null)[] = [];
+  if (patch.verifyStates !== undefined) {
+    columns.push("verify_states = ?");
+    values.push(patch.verifyStates);
+  }
+  if (patch.wrappedAt !== undefined) {
+    columns.push("wrapped_at = ?");
+    values.push(patch.wrappedAt);
+  }
+  if (patch.outcome !== undefined) {
+    columns.push("outcome = ?");
+    values.push(patch.outcome);
+  }
+  if (columns.length) {
+    db.query(`UPDATE runs SET ${columns.join(", ")} WHERE id = ?`).run(...values, id);
+  }
+  return getRun(db, id)!;
+}
+
+export function attachSession(
+  db: Database,
+  runId: string,
+  sessionId: string,
+  hostRef = "",
+): { attached: boolean; resumed: boolean } {
+  const existing = db
+    .query("SELECT 1 FROM run_sessions WHERE run_id = ? AND opencode_session_id = ?")
+    .get(runId, sessionId);
+  if (existing) return { attached: false, resumed: true };
+  db.query(
+    "INSERT INTO run_sessions (run_id, opencode_session_id, host_ref, attached_at) VALUES (?, ?, ?, ?)",
+  ).run(runId, sessionId, hostRef, now());
+  return { attached: true, resumed: false };
+}
+
+const AGENT_JOURNAL_TYPES: JournalType[] = ["decision", "correction", "constraint", "dead_end"];
+
+export function isAgentJournalType(type: JournalType): boolean {
+  return AGENT_JOURNAL_TYPES.includes(type);
+}
+
+function validateJournal(input: {
+  type: JournalType;
+  refs: string[];
+  decision: string;
+  why: string;
+  rejected: string;
+  evidence: string;
+}): void {
+  if (!Array.isArray(input.refs) || input.refs.some((ref) => typeof ref !== "string")) {
+    throw new StoreError("journal_refs_invalid", "refs must be an array of strings");
+  }
+  if (input.refs.length > REFS_MAX) {
+    throw new StoreError("journal_refs_too_many", `refs may hold at most ${REFS_MAX} items`);
+  }
+  if (input.refs.some((ref) => ref.length > REF_MAX)) {
+    throw new StoreError("journal_ref_too_long", `each ref may hold at most ${REF_MAX} characters`);
+  }
+  if (input.evidence.length > EVIDENCE_MAX) {
+    throw new StoreError("journal_evidence_too_long", `evidence may hold at most ${EVIDENCE_MAX} characters`);
+  }
+  if (AGENT_JOURNAL_TYPES.includes(input.type)) {
+    if (!input.decision.trim()) throw new StoreError("journal_decision_required", "decision is required");
+    if (!input.why.trim()) throw new StoreError("journal_why_required", "why is required");
+    if (input.type === "decision" && !input.rejected.trim()) {
+      throw new StoreError("journal_rejected_required", "decision entries require rejected");
+    }
+  }
+}
+
+function insertJournal(
+  db: Database,
+  owner: { briefId?: string | null; projectId?: string | null },
+  input: {
+    runId?: string | null;
+    type: JournalType;
+    origin: ActorKind;
+    refs?: string[];
+    decision?: string;
+    why?: string;
+    rejected?: string;
+    evidence?: string;
+  },
+): JournalEntry {
+  const briefId = owner.briefId ?? null;
+  const projectId = owner.projectId ?? null;
+  if ((briefId === null) === (projectId === null)) {
+    throw new StoreError(
+      "journal_owner_invalid",
+      "a journal row must belong to exactly one of a brief or a project",
+    );
+  }
+
+  const refs = input.refs ?? [];
+  const decision = input.decision ?? "";
+  const why = input.why ?? "";
+  const rejected = input.rejected ?? "";
+  const evidence = input.evidence ?? "";
+  validateJournal({ type: input.type, refs, decision, why, rejected, evidence });
+
+  const id = randomUUID();
+  db.query(
+    `INSERT INTO journal
+      (id, project_id, brief_id, run_id, type, origin, refs, decision, why, rejected, evidence, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    projectId,
+    briefId,
+    input.runId ?? null,
+    input.type,
+    input.origin,
+    JSON.stringify(refs),
+    decision,
+    why,
+    rejected,
+    evidence,
+    now(),
+  );
+  return getJournal(db, id)!;
+}
+
+export function addJournal(
+  db: Database,
+  input: {
+    briefId?: string | null;
+    projectId?: string | null;
+    runId?: string | null;
+    type: JournalType;
+    origin: ActorKind;
+    refs?: string[];
+    decision?: string;
+    why?: string;
+    rejected?: string;
+    evidence?: string;
+  },
+): JournalEntry {
+  return insertJournal(db, { briefId: input.briefId, projectId: input.projectId }, input);
+}
+
+export function addProjectEvent(
+  db: Database,
+  input: {
+    projectId: string;
+    type: JournalType;
+    origin: ActorKind;
+    refs?: string[];
+    decision?: string;
+    why?: string;
+    rejected?: string;
+    evidence?: string;
+  },
+): JournalEntry {
+  return insertJournal(db, { projectId: input.projectId }, input);
+}
+
+export function getJournal(db: Database, id: string): JournalEntry | null {
+  const row = db.query("SELECT * FROM journal WHERE id = ?").get(id) as JournalRow | null;
+  return row ? mapJournal(row) : null;
+}
+
+export function listJournalByRun(db: Database, runId: string): JournalEntry[] {
+  const rows = db
+    .query("SELECT * FROM journal WHERE run_id = ? ORDER BY created_at ASC, rowid ASC")
+    .all(runId) as JournalRow[];
+  return rows.map(mapJournal);
+}
+
+export function listJournalByBrief(db: Database, briefId: string): JournalEntry[] {
+  const rows = db
+    .query("SELECT * FROM journal WHERE brief_id = ? ORDER BY created_at ASC, rowid ASC")
+    .all(briefId) as JournalRow[];
+  return rows.map(mapJournal);
+}
+
+export function listJournalByProject(db: Database, projectId: string): JournalEntry[] {
+  const rows = db
+    .query("SELECT * FROM journal WHERE project_id = ? ORDER BY created_at ASC, rowid ASC")
+    .all(projectId) as JournalRow[];
+  return rows.map(mapJournal);
+}
+
+export function countAgentJournal(db: Database, runId: string): number {
+  const row = db
+    .query(
+      `SELECT COUNT(*) AS count FROM journal
+       WHERE run_id = ? AND origin = 'agent'
+         AND type IN ('decision', 'correction', 'constraint', 'dead_end')`,
+    )
+    .get(runId) as { count: number };
+  return row.count;
+}
+
+export function createVerifyItem(
+  db: Database,
+  input: { briefId: string; code: string; group: VerifyGroup; text: string; state?: VerifyState },
+): VerifyItem {
+  const id = randomUUID();
+  db.query(
+    `INSERT INTO verify_items (id, brief_id, code, group_name, text, state, evidence, reason, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, '', '', ?)`,
+  ).run(id, input.briefId, input.code, input.group, input.text, input.state ?? "chưa-làm", now());
+  return getVerifyItem(db, id)!;
+}
+
+export function getVerifyItem(db: Database, id: string): VerifyItem | null {
+  const row = db.query("SELECT * FROM verify_items WHERE id = ?").get(id) as VerifyRow | null;
+  return row ? mapVerify(row) : null;
+}
+
+export function listVerifyByBrief(db: Database, briefId: string): VerifyItem[] {
+  const rows = db
+    .query("SELECT * FROM verify_items WHERE brief_id = ? ORDER BY code ASC")
+    .all(briefId) as VerifyRow[];
+  return rows.map(mapVerify);
+}
+
+export function updateVerifyItem(
+  db: Database,
+  id: string,
+  patch: Partial<Pick<VerifyItem, "state" | "evidence" | "reason">>,
+): VerifyItem {
+  const columns: string[] = [];
+  const values: string[] = [];
+  if (patch.state !== undefined) {
+    columns.push("state = ?");
+    values.push(patch.state);
+  }
+  if (patch.evidence !== undefined) {
+    if (patch.evidence.length > EVIDENCE_MAX) {
+      throw new StoreError("verify_evidence_too_long", `evidence may hold at most ${EVIDENCE_MAX} characters`);
+    }
+    columns.push("evidence = ?");
+    values.push(patch.evidence);
+  }
+  if (patch.reason !== undefined) {
+    columns.push("reason = ?");
+    values.push(patch.reason);
+  }
+  if (columns.length) {
+    columns.push("updated_at = ?");
+    values.push(now());
+    db.query(`UPDATE verify_items SET ${columns.join(", ")} WHERE id = ?`).run(...values, id);
+  }
+  return getVerifyItem(db, id)!;
+}
+
+export function latestVerifyActor(db: Database, itemId: string): ActorKind | null {
+  const rows = db
+    .query("SELECT origin, evidence FROM journal WHERE type = 'verify_changed' ORDER BY created_at DESC, rowid DESC")
+    .all() as { origin: ActorKind; evidence: string }[];
+  for (const row of rows) {
+    try {
+      const payload = JSON.parse(row.evidence) as { itemId?: string };
+      if (payload.itemId === itemId) return row.origin;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
