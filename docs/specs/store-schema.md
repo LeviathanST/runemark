@@ -1,6 +1,6 @@
 ---
 serve-purpose: Định nghĩa schema SQLite của store runemark để implement và test bám theo
-status: approved
+status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-14
 updated-on: 2026-12-15
@@ -18,7 +18,7 @@ Store là nguồn sự thật duy nhất của runemark: brief, run, journal và
 
 ## Phạm vi
 
-- Trong: tám bảng gồm projects, project_aliases, briefs, runs, run_sessions, journal, journal_anchors, verify_items, machines; khóa ngoại, unique, index; cơ chế migration đi tới; quy tắc purge.
+- Trong: chín bảng gồm projects, project_aliases, briefs, runs, run_sessions, journal, journal_anchors, verify_items, machines; khóa ngoại, unique, index; cơ chế migration đi tới; quy tắc purge.
 - Ngoài: HTTP route, MCP tool, plugin, panel. Các tầng đó thuộc spec sau.
 - Ngoài: export và backup. Chỉ chốt chỗ dữ liệu nằm, chưa chốt cách sao lưu.
 
@@ -66,7 +66,7 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 
 | ID | Điều kiện | Cách kiểm |
 |---|---|---|
-| `AC-1` | DB trống khởi tạo lên schema version 2 gồm đủ tám bảng và các unique đã liệt kê | `bun test test/store/schema.test.ts` |
+| `AC-1` | DB trống khởi tạo lên schema version 2 gồm đủ chín bảng và các unique đã liệt kê | `bun test test/store/schema.test.ts` |
 | `AC-2` | Purge một brief xoá brief đó cùng runs, run_sessions, journal rows và verify items của nó, không đụng brief khác | `bun test test/store/purge.test.ts` |
 | `AC-3` | Slug trùng trong cùng project bị từ chối, slug khác project được chấp nhận | `bun test test/store/briefs.test.ts` |
 | `AC-4` | Hai run của cùng brief không có cùng số `attempt` | `bun test test/store/runs.test.ts` |

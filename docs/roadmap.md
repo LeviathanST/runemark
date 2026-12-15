@@ -31,7 +31,7 @@ timeline
 
 ## Milestone
 
-### [ ] MS-1: Store và state machine
+### [x] MS-1: Store và state machine
 
 - Kết quả: Server giữ được brief, run, journal và verify trong SQLite, và từ chối mọi chuyển trạng thái trái luật.
 - Có gì: [specs/store-schema.md](specs/store-schema.md) và [specs/state-machine.md](specs/state-machine.md), cả hai đã `approved`.
@@ -40,7 +40,7 @@ timeline
 - Phụ thuộc: hai spec đã duyệt.
 - Câu hỏi mở: format id, trần độ dài evidence, giới hạn số vòng wrap bị từ chối, ngưỡng run treo, cách cấp và thu hồi token máy. Chốt trước khi implement phần liên quan.
 
-### [ ] MS-2: MCP, skill và plugin
+### [x] MS-2: MCP, skill và plugin
 
 - Kết quả: Một vòng từ seed tới wrap chạy tay được trong herdr app, với agent gọi tool qua MCP và plugin gắn session vào run.
 - Có gì: skill `work` cùng router và reference theo [skills.md](skills.md), 12 tool MCP, plugin trong pane bind session và chèn pointer.

@@ -1,4 +1,5 @@
 import { createInterface } from "node:readline";
+import { TOOL_NAMES } from "./tool-names.ts";
 import { openRuntime } from "../runtime.ts";
 import {
   createBrief,
@@ -229,6 +230,11 @@ const tools = [
     },
   },
 ];
+
+const toolNames = new Set(tools.map((tool) => tool.name));
+if (tools.length !== TOOL_NAMES.length || TOOL_NAMES.some((name) => !toolNames.has(name))) {
+  throw new Error("MCP tool list does not match TOOL_NAMES");
+}
 
 function callTool(name: string, args: Record<string, unknown>): unknown {
   switch (name) {

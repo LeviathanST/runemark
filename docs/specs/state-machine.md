@@ -1,6 +1,6 @@
 ---
 serve-purpose: Định nghĩa luật chuyển trạng thái, quyền và wrap để implement và test bám theo
-status: approved
+status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-14
 updated-on: 2026-12-15
