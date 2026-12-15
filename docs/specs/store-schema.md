@@ -18,7 +18,7 @@ Store là nguồn sự thật duy nhất của runemark: brief, run, journal và
 
 ## Phạm vi
 
-- Trong: bảy bảng gồm projects, project_aliases, briefs, runs, run_sessions, journal, verify_items, machines; khóa ngoại, unique, index; cơ chế migration đi tới; quy tắc purge.
+- Trong: tám bảng gồm projects, project_aliases, briefs, runs, run_sessions, journal, journal_anchors, verify_items, machines; khóa ngoại, unique, index; cơ chế migration đi tới; quy tắc purge.
 - Ngoài: HTTP route, MCP tool, plugin, panel. Các tầng đó thuộc spec sau.
 - Ngoài: export và backup. Chỉ chốt chỗ dữ liệu nằm, chưa chốt cách sao lưu.
 
@@ -32,6 +32,7 @@ Store là nguồn sự thật duy nhất của runemark: brief, run, journal và
 | `runs` | `id`, `brief_id`, `attempt`, `brief_snapshot`, `verify_states`, `started_at`, `wrapped_at`, `outcome`, `cwd`, `branch`, `host`, `machine_id` | unique(`brief_id`, `attempt`); `brief_snapshot` là JSON chụp nội dung brief đã duyệt; `verify_states` là JSON chụp lúc wrap, null cho tới khi wrap |
 | `run_sessions` | `run_id`, `opencode_session_id`, `host_ref`, `attached_at` | primary key(`run_id`, `opencode_session_id`) |
 | `journal` | `id`, `project_id`, `brief_id`, `run_id`, `type`, `origin`, `refs`, `decision`, `why`, `rejected`, `evidence`, `created_at` | đúng một trong `brief_id` hoặc `project_id`; `refs` là mảng chuỗi; entry của agent bắt buộc `decision` và `why`; type `decision` bắt buộc thêm `rejected` |
+| `journal_anchors` | `journal_id`, `ref`, `path`, `hash`, `exists_at_write`, `created_at` | primary key(`journal_id`, `ref`); `hash` là sha256 của file lúc ghi entry, null nếu file không đọc được; xoá theo journal row |
 | `verify_items` | `id`, `brief_id`, `code`, `group`, `text`, `state`, `evidence`, `reason`, `updated_at` | unique(`brief_id`, `code`); group là `agent` hoặc `human`; state theo enum ở spec state-machine |
 | `machines` | `id`, `label`, `token_hash`, `created_at`, `revoked_at` | `token_hash` unique |
 
@@ -41,6 +42,7 @@ Quan hệ:
 - Một brief có nhiều run, verify items và journal rows.
 - Một run thuộc một brief, gắn được nhiều session qua các lần resume.
 - Journal row gắn đúng một chủ: `brief_id` cho event của brief, `project_id` cho event cấp project như alias; gắn `run_id` khi phát sinh trong một run.
+- Mỗi ref dạng đường dẫn của journal row có một anchor ghi hash file lúc tạo entry; đọc lại thì so hash hiện tại.
 
 Ownership ghi: server là writer duy nhất. Panel và MCP bridge đều ghi qua server, không ghi trực tiếp vào DB.
 
@@ -64,7 +66,7 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 
 | ID | Điều kiện | Cách kiểm |
 |---|---|---|
-| `AC-1` | DB trống khởi tạo lên schema version 1 gồm đủ bảy bảng và các unique đã liệt kê | `bun test test/store/schema.test.ts` |
+| `AC-1` | DB trống khởi tạo lên schema version 2 gồm đủ tám bảng và các unique đã liệt kê | `bun test test/store/schema.test.ts` |
 | `AC-2` | Purge một brief xoá brief đó cùng runs, run_sessions, journal rows và verify items của nó, không đụng brief khác | `bun test test/store/purge.test.ts` |
 | `AC-3` | Slug trùng trong cùng project bị từ chối, slug khác project được chấp nhận | `bun test test/store/briefs.test.ts` |
 | `AC-4` | Hai run của cùng brief không có cùng số `attempt` | `bun test test/store/runs.test.ts` |
@@ -73,6 +75,7 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 | `AC-7` | Module store không xuất hàm sửa hay xoá journal row | Kiểm tra surface module trong `test/store/journal.test.ts` |
 | `AC-8` | Migration giả lập bước 2 chạy sau bước 1 giữ nguyên dữ liệu cũ; migration lỗi giữa chừng quay lại đúng version trước | `bun test test/store/migrations.test.ts` |
 | `AC-9` | Journal row thiếu cả `brief_id` lẫn `project_id`, hoặc có cả hai, bị từ chối trước khi ghi | `bun test test/store/journal-owner.test.ts` |
+| `AC-10` | Journal entry có ref đường dẫn ghi anchor hash lúc tạo; đọc lại sau khi file đổi báo `changed`, sau khi file mất báo `missing` | `bun test test/store/anchors.test.ts` |
 
 ## Câu hỏi mở
 

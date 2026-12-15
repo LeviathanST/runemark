@@ -117,6 +117,23 @@ export const migrations: Migration[] = [
     version: 1,
     up: (db) => db.exec(SCHEMA_V1),
   },
+  {
+    version: 2,
+    up: (db) =>
+      db.exec(`
+CREATE TABLE journal_anchors (
+  journal_id TEXT NOT NULL REFERENCES journal(id) ON DELETE CASCADE,
+  ref TEXT NOT NULL,
+  path TEXT NOT NULL,
+  hash TEXT,
+  exists_at_write INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (journal_id, ref)
+);
+
+CREATE INDEX idx_journal_anchors_journal ON journal_anchors(journal_id);
+`),
+  },
 ];
 
 export function migrate(db: Database, list: Migration[] = migrations): void {

@@ -11,6 +11,7 @@ import {
   listRunsByBrief,
   listSessionsByRun,
   listVerifyByBrief,
+  staleRefsForEntry,
 } from "../store/queries.ts";
 import {
   addAgentJournal,
@@ -310,10 +311,15 @@ function callTool(name: string, args: Record<string, unknown>): unknown {
       const rows = args.runId
         ? listJournalByRun(db, String(args.runId))
         : listJournalByBrief(db, String(args.briefId));
-      return rows.filter((entry) => {
+      const filtered = rows.filter((entry) => {
         if (args.type && entry.type !== args.type) return false;
         if (args.ref && !entry.refs.some((ref) => ref.includes(String(args.ref)))) return false;
         return true;
+      });
+      return filtered.map((entry) => {
+        const run = entry.runId ? getRun(db, entry.runId) : null;
+        const stale = staleRefsForEntry(db, entry, run?.cwd || process.cwd());
+        return stale.length ? { ...entry, stale } : entry;
       });
     }
     case "verify_update":

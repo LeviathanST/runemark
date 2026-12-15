@@ -12,6 +12,7 @@ import {
   listRunsByBrief,
   listSessionsByRun,
   listVerifyByBrief,
+  recordAnchors,
   addJournal,
 } from "./store/queries.ts";
 import {
@@ -244,19 +245,20 @@ function main(): void {
   }
 
   if (command === "journal" && sub === "add") {
-    out(
-      addJournal(db, {
-        briefId: String(options.brief),
-        runId: (options.run as string | undefined) ?? null,
-        type: String(options.type) as never,
-        origin: "human",
-        refs: options.refs ? String(options.refs).split(",") : [],
-        decision: String(options.decision ?? ""),
-        why: String(options.why ?? ""),
-        rejected: String(options.rejected ?? ""),
-        evidence: String(options.evidence ?? ""),
-      }),
-    );
+    const entry = addJournal(db, {
+      briefId: String(options.brief),
+      runId: (options.run as string | undefined) ?? null,
+      type: String(options.type) as never,
+      origin: "human",
+      refs: options.refs ? String(options.refs).split(",") : [],
+      decision: String(options.decision ?? ""),
+      why: String(options.why ?? ""),
+      rejected: String(options.rejected ?? ""),
+      evidence: String(options.evidence ?? ""),
+    });
+    const run = entry.runId ? getRun(db, entry.runId) : null;
+    recordAnchors(db, entry.id, entry.refs, run?.cwd || process.cwd());
+    out(entry);
     return;
   }
 

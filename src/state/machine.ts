@@ -17,6 +17,7 @@ import {
   listVerifyByBrief,
   nextAttempt,
   purgeBrief,
+  recordAnchors,
   updateBriefFields,
   updateRun,
   updateVerifyItem,
@@ -209,7 +210,9 @@ export function addAgentJournal(
   if (run.briefId !== input.briefId) {
     throw new StateError("run_brief_mismatch", "needs_user", "Run does not belong to this brief");
   }
-  return addJournal(db, { ...input, origin: actor.kind });
+  const entry = addJournal(db, { ...input, origin: actor.kind });
+  recordAnchors(db, entry.id, input.refs, run.cwd || process.cwd());
+  return entry;
 }
 
 const AGENT_TRANSITIONS: Record<VerifyState, VerifyState[]> = {
