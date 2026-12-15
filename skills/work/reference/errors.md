@@ -1,0 +1,18 @@
+# Wrap errors
+
+`wrap_request` returns `{ ok: false, issues: [...] }`. Each issue has `code`, `kind`, `message`, and sometimes `item_id`.
+
+| Kind | What to do |
+|---|---|
+| `self_fixable` | Run the missing evidence, update the item, retry. |
+| `needs_user` | Give the human the issue list and stop. Do not invent evidence, reason, or approval. |
+
+Common codes:
+
+- `verify_unfinished`: item still `chưa-làm`.
+- `verify_waiting_human`: item still `chờ-human`.
+- `verify_reason_missing`: `chưa-đạt` or `chưa-kiểm` without a reason.
+- `verify_human_unconfirmed`: human item closed without the human.
+- `journal_empty`: no agent journal entry; ask the human to declare the run empty or add an entry.
+
+After three rejected wraps, the run is stuck. The human resolves it.

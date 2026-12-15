@@ -423,6 +423,22 @@ export function attachSession(
   return { attached: true, resumed: false };
 }
 
+export function listSessionsByRun(
+  db: Database,
+  runId: string,
+): { opencodeSessionId: string; hostRef: string; attachedAt: string }[] {
+  const rows = db
+    .query(
+      "SELECT opencode_session_id, host_ref, attached_at FROM run_sessions WHERE run_id = ? ORDER BY attached_at ASC",
+    )
+    .all(runId) as { opencode_session_id: string; host_ref: string; attached_at: string }[];
+  return rows.map((row) => ({
+    opencodeSessionId: row.opencode_session_id,
+    hostRef: row.host_ref,
+    attachedAt: row.attached_at,
+  }));
+}
+
 const AGENT_JOURNAL_TYPES: JournalType[] = ["decision", "correction", "constraint", "dead_end"];
 
 export function isAgentJournalType(type: JournalType): boolean {

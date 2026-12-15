@@ -3,7 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "runemark": "./bin/runemark"
+  },
   "scripts": {
-    "test": "bun test"
+    "test": "bun test",
+    "cli": "bun src/cli.ts",
+    "mcp": "bun src/mcp/server.ts"
   }
 }
