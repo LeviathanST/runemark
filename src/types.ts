@@ -1,0 +1,108 @@
+export type ActorKind = "human" | "agent";
+
+export type Actor = {
+  kind: ActorKind;
+  id: string;
+};
+
+export type Project = {
+  id: string;
+  canonicalRemote: string;
+  rootCommit: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type BriefStatus = "draft" | "ready" | "dropped";
+
+export type Brief = {
+  id: string;
+  projectId: string;
+  slug: string;
+  status: BriefStatus;
+  task: string;
+  why: string;
+  context: string;
+  out: string;
+  open: string;
+  createdAt: string;
+  updatedAt: string;
+  readyAt: string | null;
+};
+
+export type RunOutcome = "wrapped" | "abandoned" | "stalled";
+
+export type Run = {
+  id: string;
+  briefId: string;
+  attempt: number;
+  briefSnapshot: string;
+  verifyStates: string | null;
+  startedAt: string;
+  wrappedAt: string | null;
+  outcome: RunOutcome | null;
+  cwd: string;
+  branch: string;
+  host: string;
+  machineId: string | null;
+};
+
+export type JournalType =
+  | "decision"
+  | "correction"
+  | "constraint"
+  | "dead_end"
+  | "run_started"
+  | "session_attached"
+  | "session_resumed"
+  | "gate_approved"
+  | "brief_changed"
+  | "verify_changed"
+  | "wrap_rejected"
+  | "wrap_declared_empty"
+  | "run_wrapped"
+  | "run_abandoned"
+  | "alias_suggestion"
+  | "alias_confirmed"
+  | "tool_failed";
+
+export type JournalEntry = {
+  id: string;
+  projectId: string | null;
+  briefId: string | null;
+  runId: string | null;
+  type: JournalType;
+  origin: ActorKind;
+  refs: string[];
+  decision: string;
+  why: string;
+  rejected: string;
+  evidence: string;
+  createdAt: string;
+};
+
+export type VerifyGroup = "agent" | "human";
+
+export type VerifyState =
+  | "chưa-làm"
+  | "đạt"
+  | "chưa-đạt"
+  | "chưa-kiểm"
+  | "chờ-human";
+
+export type VerifyItem = {
+  id: string;
+  briefId: string;
+  code: string;
+  group: VerifyGroup;
+  text: string;
+  state: VerifyState;
+  evidence: string;
+  reason: string;
+  updatedAt: string;
+};
+
+export type GitInfo = {
+  remote: string;
+  rootCommit: string;
+};

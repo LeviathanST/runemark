@@ -3,6 +3,7 @@ serve-purpose: Định nghĩa luật chuyển trạng thái, quyền và wrap đ
 status: approved
 decided-by: LeviathanST
 decided-on: 2026-12-14
+updated-on: 2026-12-15
 related-docs:
   - RECIPE.md
   - docs/decisions.md
@@ -24,7 +25,7 @@ State machine là nơi duy nhất quyết định trạng thái nào hợp lệ.
 
 ## Mô hình dữ liệu
 
-Không thêm bảng mới so với spec store. Spec này dùng thêm các sự kiện hệ thống `brief_changed` và `alias_suggestion` trong cùng bảng journal, và `brief_snapshot` chụp từ bản brief ready tại lúc tạo run.
+Không thêm bảng mới so với spec store. Spec này dùng thêm các sự kiện hệ thống `brief_changed` và `alias_suggestion` trong cùng bảng journal; event của brief gắn `brief_id`, event alias gắn `project_id` và để `brief_id` null. `brief_snapshot` chụp từ bản brief ready tại lúc tạo run.
 
 ## Luồng chính
 
@@ -127,6 +128,7 @@ Sự kiện hệ thống server tự ghi, theo nhóm:
 | `AC-11` | Wrap đủ điều kiện đóng run, chụp `verify_states`, ghi `run_wrapped` | `bun test test/state/wrap.test.ts` |
 | `AC-12` | Remote lạ trùng root commit trả gợi ý gộp alias, chưa tạo project mới cho tới khi human xác nhận | `bun test test/state/alias.test.ts` |
 | `AC-13` | Purge brief do agent token gọi bị từ chối | `bun test test/state/purge-authz.test.ts` |
+| `AC-14` | Gợi ý gộp alias ghi `alias_suggestion` với `project_id` và `brief_id` null; xác nhận gộp ghi `alias_confirmed` cùng dạng | `bun test test/state/alias.test.ts` |
 
 ## Câu hỏi mở
 

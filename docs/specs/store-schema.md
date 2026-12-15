@@ -3,6 +3,7 @@ serve-purpose: Định nghĩa schema SQLite của store runemark để implement
 status: approved
 decided-by: LeviathanST
 decided-on: 2026-12-14
+updated-on: 2026-12-15
 related-docs:
   - RECIPE.md
   - docs/decisions.md
@@ -30,7 +31,7 @@ Store là nguồn sự thật duy nhất của runemark: brief, run, journal và
 | `briefs` | `id`, `project_id`, `slug`, `status`, `task`, `why`, `context`, `out`, `open`, `created_at`, `updated_at`, `ready_at` | unique(`project_id`, `slug`); status là `draft`, `ready`, `dropped` |
 | `runs` | `id`, `brief_id`, `attempt`, `brief_snapshot`, `verify_states`, `started_at`, `wrapped_at`, `outcome`, `cwd`, `branch`, `host`, `machine_id` | unique(`brief_id`, `attempt`); `brief_snapshot` là JSON chụp nội dung brief đã duyệt; `verify_states` là JSON chụp lúc wrap, null cho tới khi wrap |
 | `run_sessions` | `run_id`, `opencode_session_id`, `host_ref`, `attached_at` | primary key(`run_id`, `opencode_session_id`) |
-| `journal` | `id`, `brief_id`, `run_id`, `type`, `origin`, `refs`, `decision`, `why`, `rejected`, `evidence`, `created_at` | `refs` là mảng chuỗi; entry của agent bắt buộc `decision` và `why`; type `decision` bắt buộc thêm `rejected` |
+| `journal` | `id`, `project_id`, `brief_id`, `run_id`, `type`, `origin`, `refs`, `decision`, `why`, `rejected`, `evidence`, `created_at` | đúng một trong `brief_id` hoặc `project_id`; `refs` là mảng chuỗi; entry của agent bắt buộc `decision` và `why`; type `decision` bắt buộc thêm `rejected` |
 | `verify_items` | `id`, `brief_id`, `code`, `group`, `text`, `state`, `evidence`, `reason`, `updated_at` | unique(`brief_id`, `code`); group là `agent` hoặc `human`; state theo enum ở spec state-machine |
 | `machines` | `id`, `label`, `token_hash`, `created_at`, `revoked_at` | `token_hash` unique |
 
@@ -39,7 +40,7 @@ Quan hệ:
 - Một project có nhiều brief.
 - Một brief có nhiều run, verify items và journal rows.
 - Một run thuộc một brief, gắn được nhiều session qua các lần resume.
-- Journal row bắt buộc gắn brief; gắn run khi phát sinh trong một run.
+- Journal row gắn đúng một chủ: `brief_id` cho event của brief, `project_id` cho event cấp project như alias; gắn `run_id` khi phát sinh trong một run.
 
 Ownership ghi: server là writer duy nhất. Panel và MCP bridge đều ghi qua server, không ghi trực tiếp vào DB.
 
@@ -71,6 +72,7 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 | `AC-6` | `refs` không phải mảng chuỗi bị từ chối trước khi ghi | `bun test test/store/journal.test.ts` |
 | `AC-7` | Module store không xuất hàm sửa hay xoá journal row | Kiểm tra surface module trong `test/store/journal.test.ts` |
 | `AC-8` | Migration giả lập bước 2 chạy sau bước 1 giữ nguyên dữ liệu cũ; migration lỗi giữa chừng quay lại đúng version trước | `bun test test/store/migrations.test.ts` |
+| `AC-9` | Journal row thiếu cả `brief_id` lẫn `project_id`, hoặc có cả hai, bị từ chối trước khi ghi | `bun test test/store/journal-owner.test.ts` |
 
 ## Câu hỏi mở
 

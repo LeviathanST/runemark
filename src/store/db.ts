@@ -1,0 +1,143 @@
+import { Database } from "bun:sqlite";
+
+export type Migration = {
+  version: number;
+  up: (db: Database) => void;
+};
+
+const SCHEMA_V1 = `
+CREATE TABLE machines (
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+
+CREATE TABLE projects (
+  id TEXT PRIMARY KEY,
+  canonical_remote TEXT NOT NULL UNIQUE,
+  root_commit TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE project_aliases (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  remote_url TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, remote_url)
+);
+
+CREATE TABLE briefs (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  slug TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('draft', 'ready', 'dropped')),
+  task TEXT NOT NULL,
+  why TEXT NOT NULL,
+  context TEXT NOT NULL DEFAULT '',
+  out TEXT NOT NULL DEFAULT '',
+  open TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  ready_at TEXT,
+  UNIQUE (project_id, slug)
+);
+
+CREATE TABLE runs (
+  id TEXT PRIMARY KEY,
+  brief_id TEXT NOT NULL REFERENCES briefs(id) ON DELETE CASCADE,
+  attempt INTEGER NOT NULL,
+  brief_snapshot TEXT NOT NULL,
+  verify_states TEXT,
+  started_at TEXT NOT NULL,
+  wrapped_at TEXT,
+  outcome TEXT CHECK (outcome IN ('wrapped', 'abandoned', 'stalled')),
+  cwd TEXT NOT NULL DEFAULT '',
+  branch TEXT NOT NULL DEFAULT '',
+  host TEXT NOT NULL DEFAULT '',
+  machine_id TEXT REFERENCES machines(id),
+  UNIQUE (brief_id, attempt)
+);
+
+CREATE TABLE run_sessions (
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  opencode_session_id TEXT NOT NULL,
+  host_ref TEXT NOT NULL DEFAULT '',
+  attached_at TEXT NOT NULL,
+  PRIMARY KEY (run_id, opencode_session_id)
+);
+
+CREATE TABLE journal (
+  id TEXT PRIMARY KEY,
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  brief_id TEXT REFERENCES briefs(id) ON DELETE CASCADE,
+  run_id TEXT REFERENCES runs(id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN (
+    'decision', 'correction', 'constraint', 'dead_end',
+    'run_started', 'session_attached', 'session_resumed',
+    'gate_approved', 'brief_changed', 'verify_changed',
+    'wrap_rejected', 'wrap_declared_empty', 'run_wrapped',
+    'run_abandoned', 'alias_suggestion', 'alias_confirmed', 'tool_failed'
+  )),
+  origin TEXT NOT NULL CHECK (origin IN ('human', 'agent')),
+  refs TEXT NOT NULL DEFAULT '[]',
+  decision TEXT NOT NULL DEFAULT '',
+  why TEXT NOT NULL DEFAULT '',
+  rejected TEXT NOT NULL DEFAULT '',
+  evidence TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  CHECK ((project_id IS NOT NULL) + (brief_id IS NOT NULL) = 1)
+);
+
+CREATE TABLE verify_items (
+  id TEXT PRIMARY KEY,
+  brief_id TEXT NOT NULL REFERENCES briefs(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  group_name TEXT NOT NULL CHECK (group_name IN ('agent', 'human')),
+  text TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('chưa-làm', 'đạt', 'chưa-đạt', 'chưa-kiểm', 'chờ-human')),
+  evidence TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  UNIQUE (brief_id, code)
+);
+
+CREATE INDEX idx_briefs_project ON briefs(project_id);
+CREATE INDEX idx_runs_brief ON runs(brief_id);
+CREATE INDEX idx_journal_brief ON journal(brief_id);
+CREATE INDEX idx_journal_project ON journal(project_id);
+CREATE INDEX idx_journal_run ON journal(run_id);
+CREATE INDEX idx_verify_brief ON verify_items(brief_id);
+`;
+
+export const migrations: Migration[] = [
+  {
+    version: 1,
+    up: (db) => db.exec(SCHEMA_V1),
+  },
+];
+
+export function migrate(db: Database, list: Migration[] = migrations): void {
+  const row = db.query("PRAGMA user_version").get() as { user_version: number };
+  let current = row.user_version;
+
+  for (const migration of [...list].sort((a, b) => a.version - b.version)) {
+    if (migration.version <= current) continue;
+    const apply = db.transaction(() => {
+      migration.up(db);
+      db.exec(`PRAGMA user_version = ${migration.version}`);
+    });
+    apply();
+    current = migration.version;
+  }
+}
+
+export function openStore(path = ":memory:"): Database {
+  const db = new Database(path, { create: true });
+  db.exec("PRAGMA foreign_keys = ON");
+  if (path !== ":memory:") db.exec("PRAGMA journal_mode = WAL");
+  migrate(db);
+  return db;
+}

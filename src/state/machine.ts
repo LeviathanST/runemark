@@ -1,0 +1,436 @@
+import type { Database } from "bun:sqlite";
+import {
+  addJournal,
+  addProjectEvent,
+  attachSession,
+  confirmAlias,
+  countAgentJournal,
+  createProject,
+  createRun,
+  findProjectByRemote,
+  findProjectByRootCommit,
+  getActiveRun,
+  getBrief,
+  getRun,
+  getVerifyItem,
+  latestVerifyActor,
+  listVerifyByBrief,
+  nextAttempt,
+  purgeBrief,
+  updateBriefFields,
+  updateRun,
+  updateVerifyItem,
+} from "../store/queries.ts";
+import { StateError, WrapError, type Issue } from "./errors.ts";
+import type { Actor, Brief, GitInfo, Project, Run, VerifyItem, VerifyState } from "../types.ts";
+
+const HUMAN_ONLY = "human_only";
+const BRIEF_NOT_FOUND = "brief_not_found";
+const RUN_NOT_FOUND = "run_not_found";
+const RUN_CLOSED = "run_closed";
+const RUN_ACTIVE = "run_active";
+const BRIEF_NOT_READY = "brief_not_ready";
+const REASON_REQUIRED = "reason_required";
+const INVALID_TRANSITION = "invalid_transition";
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function requireHuman(actor: Actor): void {
+  if (actor.kind !== "human") {
+    throw new StateError(HUMAN_ONLY, "needs_user", "This action requires the human panel");
+  }
+}
+
+function requireBrief(db: Database, briefId: string): Brief {
+  const brief = getBrief(db, briefId);
+  if (!brief) throw new StateError(BRIEF_NOT_FOUND, "needs_user", `brief ${briefId} not found`);
+  return brief;
+}
+
+function requireRun(db: Database, runId: string): Run {
+  const run = getRun(db, runId);
+  if (!run) throw new StateError(RUN_NOT_FOUND, "needs_user", `run ${runId} not found`);
+  return run;
+}
+
+function requireOpenRun(db: Database, runId: string): Run {
+  const run = requireRun(db, runId);
+  if (run.wrappedAt) throw new StateError(RUN_CLOSED, "needs_user", `run ${runId} is already closed`);
+  return run;
+}
+
+function snapshotBrief(db: Database, brief: Brief): string {
+  return JSON.stringify({
+    task: brief.task,
+    why: brief.why,
+    context: brief.context,
+    out: brief.out,
+    open: brief.open,
+    verify: listVerifyByBrief(db, brief.id).map((item) => ({
+      code: item.code,
+      group: item.group,
+      text: item.text,
+    })),
+  });
+}
+
+export function approveBrief(db: Database, briefId: string, actor: Actor): Brief {
+  requireHuman(actor);
+  const brief = requireBrief(db, briefId);
+  if (brief.status !== "draft") {
+    throw new StateError("brief_not_draft", "needs_user", "Only a draft brief can be approved");
+  }
+  const ready = updateBriefFields(db, briefId, { status: "ready", readyAt: now() });
+  addJournal(db, {
+    briefId,
+    type: "gate_approved",
+    origin: "human",
+    decision: "brief approved",
+  });
+  return ready;
+}
+
+export function dropBrief(db: Database, briefId: string, actor: Actor): Brief {
+  requireHuman(actor);
+  requireBrief(db, briefId);
+  const dropped = updateBriefFields(db, briefId, { status: "dropped" });
+  addJournal(db, { briefId, type: "brief_changed", origin: "human", decision: "brief dropped" });
+  return dropped;
+}
+
+export function updateBrief(
+  db: Database,
+  briefId: string,
+  patch: Partial<Pick<Brief, "slug" | "task" | "why" | "context" | "out" | "open">>,
+  actor: Actor,
+  reason?: string,
+): Brief {
+  const brief = requireBrief(db, briefId);
+  if (brief.status === "dropped") {
+    throw new StateError("brief_dropped", "needs_user", "A dropped brief cannot be edited");
+  }
+
+  if (brief.status === "draft") {
+    return updateBriefFields(db, briefId, patch);
+  }
+
+  const active = getActiveRun(db, briefId);
+  if (!active) {
+    return updateBriefFields(db, briefId, { ...patch, status: "draft", readyAt: null });
+  }
+
+  if (!reason?.trim()) {
+    throw new StateError(REASON_REQUIRED, "needs_user", "Editing a brief with an active run requires a reason");
+  }
+
+  const updated = updateBriefFields(db, briefId, patch);
+  addJournal(db, {
+    briefId,
+    runId: active.id,
+    type: "brief_changed",
+    origin: actor.kind,
+    decision: reason,
+    evidence: JSON.stringify({ fields: Object.keys(patch) }),
+  });
+  return updated;
+}
+
+export function startRun(
+  db: Database,
+  briefId: string,
+  actor: Actor,
+  meta: { cwd?: string; branch?: string; host?: string; machineId?: string | null } = {},
+): Run {
+  const brief = requireBrief(db, briefId);
+  if (brief.status !== "ready") {
+    throw new StateError(BRIEF_NOT_READY, "needs_user", "Only a ready brief can open a run");
+  }
+  if (getActiveRun(db, briefId)) {
+    throw new StateError(RUN_ACTIVE, "needs_user", "This brief already has an unwrapped run");
+  }
+
+  const run = createRun(db, {
+    briefId,
+    attempt: nextAttempt(db, briefId),
+    briefSnapshot: snapshotBrief(db, brief),
+    cwd: meta.cwd,
+    branch: meta.branch,
+    host: meta.host,
+    machineId: meta.machineId,
+  });
+  addJournal(db, {
+    briefId,
+    runId: run.id,
+    type: "run_started",
+    origin: actor.kind,
+    decision: `attempt ${run.attempt}`,
+  });
+  return run;
+}
+
+export function attachSessionToRun(
+  db: Database,
+  runId: string,
+  sessionId: string,
+  hostRef = "",
+): { attached: boolean; resumed: boolean; run: Run } {
+  const run = requireOpenRun(db, runId);
+  const result = attachSession(db, runId, sessionId, hostRef);
+  addJournal(db, {
+    briefId: run.briefId,
+    runId,
+    type: result.attached ? "session_attached" : "session_resumed",
+    origin: "agent",
+    evidence: JSON.stringify({ sessionId, hostRef }),
+  });
+  return { ...result, run };
+}
+
+export function addAgentJournal(
+  db: Database,
+  input: {
+    briefId: string;
+    runId: string;
+    type: "decision" | "correction" | "constraint" | "dead_end";
+    refs: string[];
+    decision: string;
+    why: string;
+    rejected?: string;
+    evidence?: string;
+  },
+  actor: Actor,
+) {
+  if (actor.kind !== "agent") {
+    throw new StateError("agent_only", "needs_user", "Only the agent can write journal entries");
+  }
+  const run = requireOpenRun(db, input.runId);
+  if (run.briefId !== input.briefId) {
+    throw new StateError("run_brief_mismatch", "needs_user", "Run does not belong to this brief");
+  }
+  return addJournal(db, { ...input, origin: actor.kind });
+}
+
+const AGENT_TRANSITIONS: Record<VerifyState, VerifyState[]> = {
+  "chưa-làm": ["đạt", "chưa-đạt", "chưa-kiểm"],
+  "chờ-human": [],
+  "chưa-đạt": ["đạt", "chưa-kiểm"],
+  "đạt": ["chưa-đạt"],
+  "chưa-kiểm": ["chưa-làm"],
+};
+
+const HUMAN_TRANSITIONS: Record<VerifyState, VerifyState[]> = {
+  "chưa-làm": ["đạt", "chưa-kiểm", "chưa-đạt"],
+  "chờ-human": ["đạt", "chưa-kiểm", "chưa-đạt"],
+  "chưa-đạt": ["đạt", "chưa-kiểm"],
+  "đạt": ["chưa-đạt"],
+  "chưa-kiểm": ["chưa-làm"],
+};
+
+const HUMAN_GROUP_AGENT_TRANSITIONS: Record<VerifyState, VerifyState[]> = {
+  "chưa-làm": ["chờ-human", "chưa-đạt"],
+  "chờ-human": ["chưa-đạt"],
+  "chưa-đạt": ["chờ-human"],
+  "đạt": [],
+  "chưa-kiểm": [],
+};
+
+export function transitionVerify(
+  db: Database,
+  itemId: string,
+  to: VerifyState,
+  payload: { evidence?: string; reason?: string } = {},
+  actor: Actor,
+): VerifyItem {
+  const item = getVerifyItem(db, itemId);
+  if (!item) throw new StateError("verify_not_found", "needs_user", `verify item ${itemId} not found`);
+
+  const run = getActiveRun(db, item.briefId);
+  if (!run) throw new StateError(RUN_CLOSED, "needs_user", "No open run for this verify item");
+
+  if (item.group === "human" && actor.kind === "agent" && (to === "đạt" || to === "chưa-kiểm")) {
+    throw new StateError("verify_human_requires_human", "needs_user", "Human verify items can only be closed by the human");
+  }
+
+  const allowed =
+    item.group === "human" && actor.kind === "agent"
+      ? HUMAN_GROUP_AGENT_TRANSITIONS[item.state]
+      : actor.kind === "agent"
+        ? AGENT_TRANSITIONS[item.state]
+        : HUMAN_TRANSITIONS[item.state];
+  if (!allowed.includes(to)) {
+    throw new StateError(INVALID_TRANSITION, "needs_user", `${item.state} cannot move to ${to}`);
+  }
+
+  if (to === "chưa-đạt" && !payload.reason?.trim()) {
+    throw new StateError(REASON_REQUIRED, "needs_user", "chưa-đạt requires a reason");
+  }
+  if (to === "chưa-đạt" && !payload.evidence?.trim()) {
+    throw new StateError("evidence_required", "needs_user", "chưa-đạt requires the failing output");
+  }
+
+  const updated = updateVerifyItem(db, itemId, {
+    state: to,
+    evidence: payload.evidence,
+    reason: payload.reason,
+  });
+
+  addJournal(db, {
+    briefId: item.briefId,
+    runId: run.id,
+    type: "verify_changed",
+    origin: actor.kind,
+    evidence: JSON.stringify({ itemId, to }),
+  });
+  return updated;
+}
+
+export function wrapRun(
+  db: Database,
+  runId: string,
+  actor: Actor,
+  options: { declareEmpty?: boolean } = {},
+): Run {
+  const run = requireOpenRun(db, runId);
+  const items = listVerifyByBrief(db, run.briefId);
+  const issues: Issue[] = [];
+
+  for (const item of items) {
+    if (item.state === "chưa-làm") {
+      issues.push({
+        code: "verify_unfinished",
+        kind: "needs_user",
+        message: `${item.code} is still chưa-làm`,
+        itemId: item.id,
+      });
+      continue;
+    }
+    if (item.state === "chờ-human") {
+      issues.push({
+        code: "verify_waiting_human",
+        kind: "needs_user",
+        message: `${item.code} is waiting for the human`,
+        itemId: item.id,
+      });
+      continue;
+    }
+    if ((item.state === "chưa-đạt" || item.state === "chưa-kiểm") && !item.reason.trim()) {
+      issues.push({
+        code: "verify_reason_missing",
+        kind: "needs_user",
+        message: `${item.code} is ${item.state} without a reason`,
+        itemId: item.id,
+      });
+    }
+    if (item.group === "human" && item.state !== "chưa-làm") {
+      if (latestVerifyActor(db, item.id) !== "human") {
+        issues.push({
+          code: "verify_human_unconfirmed",
+          kind: "needs_user",
+          message: `${item.code} has not been closed by the human`,
+          itemId: item.id,
+        });
+      }
+    }
+  }
+
+  if (countAgentJournal(db, runId) === 0 && !options.declareEmpty) {
+    issues.push({
+      code: "journal_empty",
+      kind: "needs_user",
+      message: "No agent journal entry in this run; confirm no decision was worth recording",
+    });
+  }
+
+  if (issues.length) {
+    addJournal(db, {
+      briefId: run.briefId,
+      runId,
+      type: "wrap_rejected",
+      origin: "agent",
+      evidence: JSON.stringify(issues),
+    });
+    throw new WrapError(issues);
+  }
+
+  if (options.declareEmpty) {
+    addJournal(db, {
+      briefId: run.briefId,
+      runId,
+      type: "wrap_declared_empty",
+      origin: "human",
+      decision: "no decision worth recording",
+    });
+  }
+
+  const verifyStates = JSON.stringify(
+    items.map((item) => ({ id: item.id, code: item.code, state: item.state, reason: item.reason })),
+  );
+  const wrapped = updateRun(db, runId, {
+    verifyStates,
+    wrappedAt: now(),
+    outcome: "wrapped",
+  });
+  addJournal(db, { briefId: run.briefId, runId, type: "run_wrapped", origin: actor.kind });
+  return wrapped;
+}
+
+export function abandonRun(db: Database, runId: string, reason: string, actor: Actor): Run {
+  requireHuman(actor);
+  const run = requireOpenRun(db, runId);
+  if (!reason.trim()) throw new StateError(REASON_REQUIRED, "needs_user", "Abandoning a run requires a reason");
+  const abandoned = updateRun(db, runId, { wrappedAt: now(), outcome: "abandoned" });
+  addJournal(db, {
+    briefId: run.briefId,
+    runId,
+    type: "run_abandoned",
+    origin: "human",
+    decision: reason,
+  });
+  return abandoned;
+}
+
+export function resolveProject(
+  db: Database,
+  git: GitInfo,
+  actor: Actor,
+): { project: Project | null; suggestion: Project | null } {
+  const byRemote = findProjectByRemote(db, git.remote);
+  if (byRemote) return { project: byRemote, suggestion: null };
+
+  const byRoot = git.rootCommit ? findProjectByRootCommit(db, git.rootCommit) : null;
+  if (byRoot) {
+    addProjectEvent(db, {
+      projectId: byRoot.id,
+      type: "alias_suggestion",
+      origin: actor.kind,
+      evidence: JSON.stringify({ remote: git.remote, projectId: byRoot.id }),
+    });
+    return { project: null, suggestion: byRoot };
+  }
+
+  return { project: createProject(db, { remote: git.remote, rootCommit: git.rootCommit }), suggestion: null };
+}
+
+export function confirmProjectAlias(
+  db: Database,
+  projectId: string,
+  newRemote: string,
+  actor: Actor,
+): Project {
+  requireHuman(actor);
+  const project = confirmAlias(db, projectId, newRemote);
+  addProjectEvent(db, {
+    projectId,
+    type: "alias_confirmed",
+    origin: "human",
+    evidence: JSON.stringify({ projectId, remote: newRemote }),
+  });
+  return project;
+}
+
+export function deleteBrief(db: Database, briefId: string, actor: Actor): void {
+  requireHuman(actor);
+  purgeBrief(db, briefId);
+}
