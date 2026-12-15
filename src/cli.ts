@@ -10,6 +10,7 @@ import {
   listJournalByBrief,
   listJournalByRun,
   listRunsByBrief,
+  listSessionsByRun,
   listVerifyByBrief,
   addJournal,
 } from "./store/queries.ts";
@@ -170,7 +171,7 @@ function main(): void {
   if (command === "run" && sub === "get") {
     const run = getRun(db, rest[0]);
     if (!run) throw new Error(`run ${rest[0]} not found`);
-    out(run);
+    out({ run, sessions: listSessionsByRun(db, run.id) });
     return;
   }
 
