@@ -1,46 +1,18 @@
 #!/usr/bin/env bun
-import { openRuntime } from "./runtime.ts";
-import {
-  createBrief,
-  createProject,
-  createVerifyItem,
-  getBrief,
-  getRun,
-  listBriefs,
-  listJournalByBrief,
-  listJournalByRun,
-  listRunsByBrief,
-  listSessionsByRun,
-  listVerifyByBrief,
-  recordAnchors,
-  addJournal,
-} from "./store/queries.ts";
-import {
-  approveBrief,
-  attachSessionToRun,
-  deleteBrief,
-  dropBrief,
-  startRun,
-  transitionVerify,
-  wrapRun,
-} from "./state/machine.ts";
-import { StateError } from "./state/errors.ts";
-import type { Actor, VerifyState } from "./types.ts";
+import { humanTokenPath, readHumanToken } from "./server/tokens.ts";
+import { startServer } from "./server/http.ts";
 
-const db = openRuntime();
-const human: Actor = { kind: "human", id: "cli" };
-
-function fail(error: unknown): never {
-  if (error instanceof StateError) {
-    console.error(JSON.stringify({ ok: false, code: error.code, kind: error.kind, message: error.message, issues: error.issues }, null, 2));
-  } else {
-    console.error(JSON.stringify({ ok: false, message: error instanceof Error ? error.message : String(error) }, null, 2));
-  }
-  process.exit(1);
-}
+const base = (process.env.RUNEMARK_URL ?? "http://127.0.0.1:7878").replace(/\/$/, "");
+const token = process.env.RUNEMARK_TOKEN ?? readHumanToken() ?? "";
 
 function out(value: unknown): void {
   console.log(JSON.stringify(value, null, 2));
+}
+
+function fail(error: unknown): never {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(JSON.stringify({ ok: false, message }, null, 2));
+  process.exit(1);
 }
 
 function flags(args: string[]): Record<string, string | boolean> {
@@ -60,80 +32,74 @@ function flags(args: string[]): Record<string, string | boolean> {
   return result;
 }
 
-function pointer(runId: string): string {
-  const run = getRun(db, runId);
-  if (!run) throw new Error(`run ${runId} not found`);
-  const brief = getBrief(db, run.briefId);
-  if (!brief) throw new Error(`brief ${run.briefId} not found`);
-  const items = listVerifyByBrief(db, run.briefId);
-  const open = items.filter((item) => item.state !== "đạt" && item.state !== "chưa-kiểm");
-  const waiting = items.filter((item) => item.state === "chờ-human");
-  const snapshot = JSON.parse(run.briefSnapshot) as {
-    task?: string;
-    why?: string;
-    context?: string;
-    out?: string;
-    open?: string;
-    verify?: { code: string; group: string; text: string }[];
-  };
-  const current = JSON.stringify({
-    task: brief.task,
-    why: brief.why,
-    context: brief.context,
-    out: brief.out,
-    open: brief.open,
-    verify: items.map((item) => ({ code: item.code, group: item.group, text: item.text })),
+async function api(path: string, method = "GET", body?: unknown): Promise<any> {
+  if (!token) {
+    throw new Error(`No token. Run \`runemark serve\` and read ${humanTokenPath()}, or set RUNEMARK_TOKEN.`);
+  }
+  const response = await fetch(base + path, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${token}`,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const approved = JSON.stringify({
-    task: snapshot.task,
-    why: snapshot.why,
-    context: snapshot.context,
-    out: snapshot.out,
-    open: snapshot.open,
-    verify: snapshot.verify,
-  });
-  const parts = [
-    `Brief ${brief.slug} ready, run ${run.attempt} open`,
-    `${open.length} verify open`,
-  ];
-  if (waiting.length) parts.push(`${waiting.map((item) => item.code).join(", ")} chờ human`);
-  if (current !== approved) parts.push("brief changed after gate, escalate material changes");
-  return parts.join("; ");
+  const data = (await response.json()) as { ok?: boolean; message?: string; issues?: unknown };
+  if (!response.ok || data.ok === false) {
+    const error = new Error(data.message ?? `HTTP ${response.status}`) as Error & { issues?: unknown };
+    error.issues = data.issues;
+    throw error;
+  }
+  return data;
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const [command, sub, ...rest] = process.argv.slice(2);
   const options = flags(rest);
 
+  if (command === "serve") {
+    const serveOptions = flags(process.argv.slice(2));
+    const port = serveOptions.port ? Number(serveOptions.port) : undefined;
+    const started = startServer({ port });
+    console.log(`runemark serving ${started.url}`);
+    console.log(`human token: ${humanTokenPath()}`);
+    return;
+  }
+
+  if (command === "machine" && sub === "add") {
+    out(await api("/api/machines", "POST", { label: String(options.label ?? rest[0] ?? "agent") }));
+    return;
+  }
+  if (command === "machine" && sub === "list") {
+    out(await api("/api/machines"));
+    return;
+  }
+  if (command === "machine" && sub === "revoke") {
+    out(await api(`/api/machines/${encodeURIComponent(rest[0])}`, "DELETE"));
+    return;
+  }
+
   if (command === "project" && sub === "create") {
-    out(createProject(db, { remote: String(options.remote), rootCommit: String(options.root ?? "") }));
+    out(await api("/api/projects", "POST", { remote: String(options.remote ?? ""), rootCommit: String(options.root ?? "") }));
     return;
   }
 
   if (command === "brief" && sub === "list") {
-    out(listBriefs(db, options.project as string | undefined));
+    const data = await api("/api/state");
+    out(data.briefs);
     return;
   }
-
   if (command === "brief" && sub === "show") {
-    const brief = getBrief(db, rest[0]);
-    if (!brief) throw new Error(`brief ${rest[0]} not found`);
-    out({
-      brief,
-      verify: listVerifyByBrief(db, brief.id),
-      runs: listRunsByBrief(db, brief.id),
-      journal: listJournalByBrief(db, brief.id),
-    });
+    out(await api(`/api/briefs/${encodeURIComponent(rest[0])}`));
     return;
   }
-
   if (command === "brief" && sub === "create") {
     out(
-      createBrief(db, {
-        projectId: String(options.project),
-        slug: String(options.slug),
-        task: String(options.task),
-        why: String(options.why),
+      await api("/api/briefs", "POST", {
+        projectId: String(options.project ?? ""),
+        slug: String(options.slug ?? ""),
+        task: String(options.task ?? ""),
+        why: String(options.why ?? ""),
         context: options.context as string | undefined,
         out: options.out as string | undefined,
         open: options.open as string | undefined,
@@ -141,26 +107,44 @@ function main(): void {
     );
     return;
   }
-
   if (command === "brief" && sub === "approve") {
-    out(approveBrief(db, rest[0], human));
+    out(await api(`/api/briefs/${encodeURIComponent(rest[0])}/approve`, "POST", {}));
     return;
   }
-
   if (command === "brief" && sub === "drop") {
-    out(dropBrief(db, rest[0], human));
+    out(await api(`/api/briefs/${encodeURIComponent(rest[0])}/drop`, "POST", {}));
+    return;
+  }
+  if (command === "brief" && sub === "delete") {
+    out(await api(`/api/briefs/${encodeURIComponent(rest[0])}`, "DELETE"));
     return;
   }
 
-  if (command === "brief" && sub === "delete") {
-    deleteBrief(db, rest[0], human);
-    out({ ok: true });
+  if (command === "verify" && sub === "add") {
+    out(
+      await api(`/api/briefs/${encodeURIComponent(rest[0])}/verify`, "POST", {
+        code: rest[1],
+        group: rest[2],
+        text: rest.slice(3).join(" "),
+      }),
+    );
+    return;
+  }
+  if (command === "verify") {
+    out(
+      await api(`/api/verify/${encodeURIComponent(sub)}`, "POST", {
+        to: rest[0],
+        evidence: options.evidence as string | undefined,
+        reason: options.reason as string | undefined,
+      }),
+    );
     return;
   }
 
   if (command === "run" && sub === "start") {
     out(
-      startRun(db, rest[0], human, {
+      await api("/api/runs", "POST", {
+        briefId: rest[0],
         cwd: options.cwd as string | undefined,
         branch: options.branch as string | undefined,
         host: options.host as string | undefined,
@@ -168,105 +152,63 @@ function main(): void {
     );
     return;
   }
-
   if (command === "run" && sub === "get") {
-    const run = getRun(db, rest[0]);
-    if (!run) throw new Error(`run ${rest[0]} not found`);
-    out({ run, sessions: listSessionsByRun(db, run.id) });
+    out(await api(`/api/runs/${encodeURIComponent(rest[0])}`));
     return;
   }
-
   if (command === "run" && sub === "list") {
-    out(listRunsByBrief(db, rest[0]));
-    return;
-  }
-
-  if (command === "verify" && sub === "add") {
-    out(
-      createVerifyItem(db, {
-        briefId: rest[0],
-        code: rest[1],
-        group: rest[2] as "agent" | "human",
-        text: rest.slice(3).join(" "),
-      }),
-    );
-    return;
-  }
-
-  if (command === "verify") {
-    const state = rest[0] as VerifyState;
-    out(
-      transitionVerify(
-        db,
-        sub,
-        state,
-        { evidence: options.evidence as string | undefined, reason: options.reason as string | undefined },
-        human,
-      ),
-    );
+    const data = await api(`/api/briefs/${encodeURIComponent(rest[0])}/runs`);
+    out(data.runs);
     return;
   }
 
   if (command === "wrap") {
-    try {
-      out(wrapRun(db, sub, human, { declareEmpty: Boolean(options["declare-empty"]) }));
-    } catch (error) {
-      if (error instanceof StateError) {
-        out({ ok: false, code: error.code, kind: error.kind, issues: error.issues });
-        process.exit(1);
-      }
-      throw error;
-    }
+    const data = await api(`/api/runs/${encodeURIComponent(sub)}/wrap`, "POST", {
+      declareEmpty: Boolean(options["declare-empty"]),
+    });
+    out(data);
     return;
   }
 
   if (command === "log") {
-    out(listJournalByRun(db, sub));
+    const data = await api(`/api/runs/${encodeURIComponent(sub)}/journal`);
+    out(data.journal);
     return;
   }
 
   if (command === "attach") {
     const attachOptions = flags(process.argv.slice(2));
     out(
-      attachSessionToRun(
-        db,
-        String(attachOptions.run),
-        String(attachOptions.session),
-        String(attachOptions["host-ref"] ?? ""),
-      ),
+      await api(`/api/runs/${encodeURIComponent(String(attachOptions.run))}/attach`, "POST", {
+        sessionId: String(attachOptions.session ?? ""),
+        hostRef: String(attachOptions["host-ref"] ?? ""),
+      }),
     );
     return;
   }
 
   if (command === "pointer") {
     const pointerOptions = flags(process.argv.slice(2));
-    console.log(pointer(String(pointerOptions.run)));
+    const data = await api(`/api/runs/${encodeURIComponent(String(pointerOptions.run))}/pointer`);
+    console.log(data.pointer);
     return;
   }
 
   if (command === "journal" && sub === "add") {
-    const entry = addJournal(db, {
-      briefId: String(options.brief),
-      runId: (options.run as string | undefined) ?? null,
-      type: String(options.type) as never,
-      origin: "human",
+    const data = await api(`/api/briefs/${encodeURIComponent(String(options.brief))}/journal`, "POST", {
+      runId: options.run as string | undefined,
+      type: String(options.type ?? "correction"),
       refs: options.refs ? String(options.refs).split(",") : [],
       decision: String(options.decision ?? ""),
       why: String(options.why ?? ""),
       rejected: String(options.rejected ?? ""),
       evidence: String(options.evidence ?? ""),
     });
-    const run = entry.runId ? getRun(db, entry.runId) : null;
-    recordAnchors(db, entry.id, entry.refs, run?.cwd || process.cwd());
-    out(entry);
+    out(data.entry);
     return;
   }
 
   throw new Error(`unknown command: ${process.argv.slice(2).join(" ")}`);
 }
 
-try {
-  main();
-} catch (error) {
-  fail(error);
-}
+main().catch(fail);
