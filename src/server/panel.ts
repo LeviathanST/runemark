@@ -242,11 +242,17 @@ async function doWrap(id) {
   wrapRun(id, Boolean(el && el.checked)).catch(setError);
 }
 
-window.loadQueue = function () { loadQueue().catch(setError); };
-window.openBrief = function (id) { openBrief(id).catch(setError); };
-window.openRun = function (id) { openRun(id).catch(setError); };
-window.approveBrief = function (id) { approveBrief(id).catch(setError); };
-window.dropBrief = function (id) { dropBrief(id).catch(setError); };
+function guard(fn) {
+  return function () {
+    return Promise.resolve(fn.apply(null, arguments)).catch(setError);
+  };
+}
+
+window.loadQueue = guard(loadQueue);
+window.openBrief = guard(openBrief);
+window.openRun = guard(openRun);
+window.approveBrief = guard(approveBrief);
+window.dropBrief = guard(dropBrief);
 window.humanVerify = humanVerify;
 window.doWrap = doWrap;
 
