@@ -49,7 +49,7 @@ timeline
 - Phụ thuộc: MS-1 đóng.
 - Câu hỏi mở: ngôn ngữ skill, câu lỗi wrap có khiến agent bịa không.
 
-### [ ] MS-3: Skill eval
+### [x] MS-3: Skill eval
 
 - Kết quả: Sáu hành vi sống còn của skill được chứng minh bằng model thật, không phải bằng đọc skill.
 - Có gì: sáu scenario ở [skills.md](skills.md), chạy trên server thật, MCP thật, skill thật.
