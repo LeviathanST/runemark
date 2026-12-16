@@ -1,4 +1,5 @@
 import { createInterface } from "node:readline";
+import { appendFileSync } from "node:fs";
 import { TOOL_NAMES } from "./tool-names.ts";
 import { openRuntime } from "../runtime.ts";
 import {
@@ -382,6 +383,16 @@ rl.on("line", async (line) => {
   }
   if (request.method === "tools/call") {
     const params = request.params ?? {};
+    if (process.env.RUNEMARK_MCP_LOG) {
+      try {
+        appendFileSync(
+          process.env.RUNEMARK_MCP_LOG,
+          JSON.stringify({ name: params.name, arguments: params.arguments ?? {} }) + "\n",
+        );
+      } catch {
+        // Logging is an eval aid, never a reason to fail a tool call.
+      }
+    }
     try {
       const value = await callTool(String(params.name), (params.arguments ?? {}) as Record<string, unknown>);
       toolResult(id, value);
