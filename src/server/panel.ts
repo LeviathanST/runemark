@@ -1,477 +1,1075 @@
-export const PANEL_HTML = `<!doctype html>
+export const PANEL_HTML = `<!DOCTYPE html>
 <html lang="vi">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>runemark</title>
 <style>
   :root {
-    --bg: #0a1114;
-    --rail: #0d171b;
-    --panel: #111c20;
-    --panel-dark: #0b1417;
-    --line: #223238;
-    --line-soft: #1a282d;
-    --text: #e7e1d5;
-    --muted: #8d9c9b;
-    --accent: #d8a25b;
-    --accent-ink: #1a140b;
-    --ready: #7fae96;
-    --draft: #c9ad75;
-    --danger: #c97b6e;
-    --focus: #e8c38a;
-    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-    --sans: "Avenir Next", "Segoe UI", system-ui, sans-serif;
-    --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-    color-scheme: dark;
+    --canvas: #101214;
+    --block: #181c20;
+    --block-hover: #20262c;
+    --block-focus: #182b29;
+    --lead-block: #1b2026;
+    --desc: #cfd7df;
+    --input-bg: #121518;
+    --text: #e6eaee;
+    --text-soft: #adb6c0;
+    --text-muted: #76808c;
+    --accent: #3db8a3;
+    --accent-dim: #193632;
+    --accent-text: #081513;
+    --warn: #d49b4b;
+    --warn-bg: #2a2115;
+    --err: #e06c6c;
+    --err-bg: #2b181a;
+    --r-lg: 4px;
+    --r-md: 3px;
+    --r-sm: 2px;
+    --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; }
-  body {
-    background: var(--bg);
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: var(--canvas);
     color: var(--text);
-    font-family: var(--sans);
-    font-size: 15px;
-    line-height: 1.55;
-  }
-  button, input { font: inherit; }
-  button { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-
-  .shell { display: grid; grid-template-columns: 320px minmax(0, 1fr); min-height: 100vh; }
-  .rail {
-    position: sticky; top: 0; height: 100vh; overflow: auto;
-    padding: 30px 18px 24px;
-    background: var(--rail);
-    border-right: 1px solid var(--line);
-  }
-  .brand {
-    font-family: var(--serif);
-    font-size: 27px;
-    letter-spacing: 0.015em;
-    line-height: 1;
-  }
-  .brand::after {
-    content: "";
-    display: inline-block;
-    width: 6px; height: 6px;
-    margin-left: 7px;
-    vertical-align: 0.35em;
-    background: var(--accent);
-    border-radius: 50%;
-  }
-  .rail-sub { margin: 9px 0 30px; color: var(--muted); font-size: 13px; }
-  .rail-title {
-    margin: 0 10px 10px;
-    font-family: var(--serif);
-    font-style: italic;
-    font-size: 15px;
-    color: var(--muted);
-  }
-  .queue { display: flex; flex-direction: column; gap: 2px; }
-  .q-item {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px 10px;
-    width: 100%;
-    padding: 10px 10px 11px;
-    text-align: left;
-    color: var(--text);
-    background: transparent;
-    border: 0;
-    border-left: 2px solid transparent;
-    border-radius: 3px;
-  }
-  .q-item:hover { background: var(--panel); }
-  .q-item.active { background: var(--panel); border-left-color: var(--accent); }
-  .q-slug { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-size: 17px; }
-  .q-status {
-    align-self: start;
-    padding: 1px 7px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .q-status.s-ready { color: var(--ready); border-color: #345146; }
-  .q-status.s-draft { color: var(--draft); border-color: #4f4430; }
-  .q-status.s-dropped { color: var(--danger); border-color: #4b302e; }
-  .q-task { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
-  .rail-foot { margin: 28px 10px 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-
-  .main { width: 100%; max-width: 1020px; padding: 36px 48px 64px; }
-  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
-  .crumbs { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
-  .crumbs button { padding: 4px 8px; color: var(--muted); }
-
-  h1 { margin: 0 0 8px; font-family: var(--serif); font-size: clamp(28px, 3.2vw, 36px); font-weight: 500; line-height: 1.14; letter-spacing: -0.005em; }
-  h2 { margin: 0; font-family: var(--serif); font-size: 21px; font-weight: 500; }
-  .lead { margin: 0 0 8px; font-size: 17px; }
-  .muted { color: var(--muted); font-size: 13px; }
-  .empty { margin: 0; color: var(--muted); font-style: italic; font-family: var(--serif); }
-  .hidden { display: none; }
-
-  .btn, .btn-mini {
-    color: var(--text);
-    background: transparent;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    padding: 7px 11px;
-  }
-  .btn:hover, .btn-mini:hover { border-color: var(--accent); }
-  .btn.primary { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); font-weight: 600; }
-  .btn.danger { color: var(--danger); border-color: #4b302e; }
-  .btn-mini { padding: 3px 7px; font-size: 12px; }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; }
-
-  .meta-grid {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px;
-    margin: 24px 0 0; padding: 18px 0;
-    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
-  }
-  .meta-label { margin-bottom: 4px; color: var(--muted); font-size: 12px; }
-  .meta-value { font-size: 14px; }
-
-  .section { margin-top: 34px; }
-  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-  table { width: 100%; border-collapse: collapse; }
-  th { padding: 0 8px 8px; color: var(--muted); font-size: 12px; font-weight: 500; text-align: left; }
-  td { padding: 11px 8px; border-top: 1px solid var(--line-soft); vertical-align: top; font-size: 14px; }
-  td:first-child { width: 92px; }
-  .code { font-family: var(--mono); font-size: 12.5px; }
-  .item-code { font-family: var(--serif); font-size: 16px; }
-  .item-group { display: block; color: var(--muted); font-size: 11.5px; }
-  .evidence { margin-top: 4px; color: var(--muted); font-size: 12.5px; }
-  .state { display: inline-block; margin-right: 6px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 3px; font-family: var(--mono); font-size: 11.5px; }
-  .state.done { color: var(--ready); border-color: #345146; }
-  .state.bad { color: var(--danger); border-color: #4b302e; }
-  .state.wait { color: var(--draft); border-color: #4f4430; }
-
-  .run-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line-soft); }
-  .run-meta { color: var(--muted); font-size: 12.5px; }
-
-  .timeline { border-top: 1px solid var(--line-soft); }
-  .entry { padding: 14px 0 15px; border-bottom: 1px solid var(--line-soft); }
-  .entry-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 5px; }
-  .entry-type { font-family: var(--serif); font-style: italic; font-size: 16px; color: var(--accent); }
-  .entry p { margin: 5px 0; font-size: 14px; }
-  .label { margin-right: 5px; color: var(--muted); font-size: 12px; }
-
-  .alert {
-    margin-bottom: 20px; padding: 11px 14px;
-    color: #f0c5bb; background: #1d1414;
-    border-left: 2px solid var(--danger);
+    font-family: var(--font);
     font-size: 13.5px;
-    white-space: pre-wrap;
+    line-height: 1.5;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
   }
-  .welcome { padding-top: 12vh; max-width: 520px; }
-  .welcome h1 { margin-bottom: 10px; }
+  button, input { font: inherit; color: inherit; border: none; outline: none; background: none; }
+  button { cursor: pointer; transition: background-color 100ms ease, color 100ms ease; }
+  button:focus-visible, input:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+  .mono { font-family: var(--mono); font-size: 12px; }
 
-  .token-box {
-    max-width: 540px; margin: 12vh 0 0; padding: 25px 26px;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 5px;
+  .layout {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 32px 24px 64px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 236px;
+    gap: 32px;
+    align-items: start;
   }
-  .token-box h2 { margin-bottom: 6px; }
-  .token-row { display: flex; gap: 8px; margin-top: 16px; }
-  .token-row input {
-    flex: 1; min-width: 0; padding: 9px 11px;
-    color: var(--text); background: var(--panel-dark);
-    border: 1px solid var(--line); border-radius: 4px;
-  }
-  code { padding: 1px 4px; color: #d5c9b5; background: var(--panel-dark); border-radius: 3px; font-family: var(--mono); font-size: 12.5px; }
-  .wrap-box { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
-  .wrap-box label { color: var(--muted); font-size: 13px; }
 
-  @media (max-width: 760px) {
-    .shell { grid-template-columns: 1fr; }
-    .rail { position: static; height: auto; padding: 22px 18px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
-    .rail-sub { margin-bottom: 20px; }
-    .queue { max-height: 32vh; overflow: auto; }
-    .rail-foot { margin-top: 16px; }
-    .main { padding: 24px 18px 48px; }
-    .meta-grid { grid-template-columns: 1fr; }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 12.5px;
+    letter-spacing: 0.03em;
+    color: var(--text-soft);
+    margin-bottom: 14px;
+  }
+  .brand-mark { width: 7px; height: 7px; background: var(--accent); }
+
+  h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin-bottom: 6px; }
+  .why { font-size: 14px; color: var(--text-soft); margin-bottom: 10px; }
+  .meta-line { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-muted); margin-bottom: 20px; }
+
+  .hero-block {
+    background: var(--lead-block);
+    padding: 20px 22px 18px;
+    border-radius: var(--r-lg);
+    margin-bottom: 12px;
+  }
+  .head-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 12px; }
+  .head-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .head-tags .chip { padding: 3px 8px; }
+  .head-times { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--text-muted); font-size: 11.5px; line-height: 1.6; padding-top: 1px; }
+  .page-title {
+    font-size: 31px;
+    line-height: 1.22;
+    font-weight: 600;
+    letter-spacing: -0.024em;
+    margin: 0 0 10px;
+    color: var(--text);
+    text-wrap: balance;
+    word-break: break-word;
+  }
+  .page-desc { margin: 0; font-size: 16px; line-height: 1.55; color: var(--desc); max-width: 68ch; word-break: break-word; }
+  .head-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; font-size: 12px; color: var(--text-muted); }
+  .head-meta .mono { font-size: 11.5px; }
+  .queue-title { font-size: 16.5px; line-height: 1.35; font-weight: 600; margin-bottom: 4px; color: var(--text); }
+  .queue-desc { font-size: 14px; line-height: 1.5; color: var(--desc); margin-bottom: 7px; max-width: 68ch; }
+
+  .filter-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+  .filter-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 10px;
+    border-radius: var(--r-md);
+    background: var(--block);
+    color: var(--text-soft);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .filter-btn:hover { background: var(--block-hover); color: var(--text); }
+  .filter-btn.active { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+
+  .journal-card {
+    background: var(--block);
+    padding: 14px 16px;
+    border-radius: var(--r-lg);
+  }
+  .journal-head { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  .journal-head-left { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .journal-time { color: var(--text-muted); font-size: 11.5px; white-space: nowrap; }
+  .journal-title { margin: 0; font-size: 16px; line-height: 1.42; font-weight: 600; color: var(--text); word-break: break-word; }
+  .journal-why {
+    display: grid;
+    grid-template-columns: 74px minmax(0, 1fr);
+    gap: 4px 10px;
+    align-items: baseline;
+    margin-top: 10px;
+    padding: 9px 12px;
+    background: #12171b;
+    border-radius: var(--r-md);
+  }
+  .journal-why .journal-key { color: var(--accent); }
+  .journal-why-text { font-size: 13.5px; line-height: 1.5; color: var(--text); font-weight: 500; word-break: break-word; }
+  .journal-fields { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .journal-field { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 4px 10px; align-items: baseline; }
+  .journal-key { font-family: var(--mono); font-size: 11px; color: var(--text-muted); }
+  .journal-val { font-size: 12.5px; line-height: 1.5; color: var(--text-soft); word-break: break-word; }
+  .journal-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 10px; }
+  .journal-tag-label { font-family: var(--mono); font-size: 11px; color: var(--text-muted); margin-right: 2px; }
+
+  .stack { display: flex; flex-direction: column; gap: 6px; }
+  .kv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 6px; }
+
+  .block {
+    background: var(--block);
+    padding: 14px 16px;
+    border-radius: var(--r-lg);
+  }
+  .block.focus { background: var(--block-focus); }
+  .block.err { background: var(--err-bg); color: #f2b0b0; }
+  .block.clickable { width: 100%; text-align: left; }
+  .block.clickable:hover { background: var(--block-hover); }
+
+  .side-nav {
+    position: sticky;
+    top: 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .nav-group-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+  }
+  .v-nav-btn {
+    width: 100%;
+    text-align: left;
+    padding: 8px 12px;
+    border-radius: var(--r-md);
+    font-size: 12.5px;
+    font-weight: 500;
+    background: var(--block);
+    color: var(--text-soft);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 3px;
+  }
+  .v-nav-btn:hover { background: var(--block-hover); color: var(--text); }
+  .v-nav-btn.active {
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .nav-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 1px 5px;
+    border-radius: var(--r-sm);
+    background: rgba(0, 0, 0, 0.22);
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: var(--accent-text);
+    padding: 8px 14px;
+    border-radius: var(--r-md);
+    font-weight: 600;
+    font-size: 12.5px;
+  }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-tonal {
+    background: var(--block-hover);
+    color: var(--text);
+    padding: 7px 12px;
+    border-radius: var(--r-md);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .btn-tonal:hover { background: #2b333b; }
+  .btn-danger {
+    background: var(--err-bg);
+    color: var(--err);
+    padding: 8px 14px;
+    border-radius: var(--r-md);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: var(--r-sm);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    background: #232930;
+    color: var(--text-soft);
+    white-space: nowrap;
+  }
+  .chip.accent { background: var(--accent-dim); color: var(--accent); }
+  .chip.warn { background: var(--warn-bg); color: var(--warn); }
+  .chip.err { background: var(--err-bg); color: var(--err); }
+
+  .code-tag {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: var(--r-sm);
+    background: var(--accent-dim);
+    color: var(--accent);
+    margin-right: 8px;
+  }
+  .code-tag.muted { background: #232930; color: var(--text-soft); }
+
+  .text-input {
+    width: 100%;
+    background: var(--input-bg);
+    color: var(--text);
+    padding: 9px 11px;
+    border-radius: var(--r-md);
+    font-size: 13px;
+  }
+  .text-input::placeholder { color: var(--text-muted); }
+
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text-soft);
+    cursor: pointer;
+    margin-bottom: 10px;
+  }
+  .check-row input { width: 15px; height: 15px; accent-color: var(--accent); }
+
+  .kv-k { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin-bottom: 3px; }
+  .kv-v { font-size: 13px; color: var(--text); word-break: break-word; }
+
+  .token-wrap { max-width: 400px; margin: 72px auto; padding: 0 18px; }
+
+  .verdict-error { color: var(--err); font-size: 12px; }
+
+  @media (max-width: 840px) {
+    .layout { grid-template-columns: 1fr; gap: 20px; padding: 20px 14px 56px; }
+    .side-nav { position: static; order: -1; }
+    .hero-block { padding: 18px 18px 16px; }
+    .page-title { font-size: 26px; }
+    .page-desc { font-size: 14.5px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button { transition: none !important; }
   }
 </style>
 </head>
 <body>
-<div class="shell">
-  <aside class="rail">
-    <div class="brand">runemark</div>
-    <div class="rail-sub">brief và quyết định cho agent</div>
-    <div class="rail-title">Hàng đợi</div>
-    <div id="queue" class="queue"></div>
-    <div id="token-status" class="rail-foot">chưa có token</div>
-  </aside>
-  <main class="main">
-    <div id="token-box" class="token-box">
-      <h2>Vào panel</h2>
-      <p class="muted">Dán token human trong <code>~/.local/share/runemark/human.token</code>.</p>
-      <div class="token-row">
-        <input id="token-input" type="password" placeholder="human token" aria-label="Human token">
-        <button id="token-save" class="btn primary">Lưu token</button>
-      </div>
-    </div>
-    <div id="app"></div>
-  </main>
-</div>
+<div id="app"></div>
 <script>
-const state = {
-  token: localStorage.getItem("runemark-token") || new URLSearchParams(location.search).get("token") || "",
-  briefs: [],
-  detail: null,
-  run: null,
-  error: "",
-};
-if (state.token) localStorage.setItem("runemark-token", state.token);
+(function() {
+  const STORAGE_KEY = "runemark-token";
+  const TOKEN_ERROR = "Token sai hoặc trống. Hãy kiểm tra ~/.local/share/runemark/human.token.";
 
-function esc(value) {
-  return String(value == null ? "" : value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
+  const state = {
+    token: localStorage.getItem(STORAGE_KEY) || new URLSearchParams(location.search).get("token") || "",
+    tokenInput: "",
+    tokenError: "",
+    screen: "token",
+    briefs: [],
+    detail: null,
+    runData: null,
+    briefTab: "verify",
+    runTab: "verify",
+    error: null,
+    verdictDraft: null,
+    verdictError: "",
+    declareEmpty: false,
+    journalFilter: "all"
+  };
+  if (state.token) localStorage.setItem(STORAGE_KEY, state.token);
 
-function fdate(value) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (isNaN(date.getTime())) return String(value);
-  return date.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
-}
+  function esc(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+  function fmtShort(iso) {
+    if (!iso) return "-";
+    const s = String(iso);
+    return s.length >= 16 ? s.slice(11, 16) + " UTC" : s;
+  }
+  function fmtFull(iso) {
+    if (!iso) return "-";
+    return String(iso).replace("T", " ").replace("Z", " UTC");
+  }
+  function chipCls(value) {
+    if (value === "ready" || value === "đạt" || value === "wrapped") return "accent";
+    if (value === "draft" || value === "chưa-kiểm" || value === "chờ-human" || value === "stalled") return "warn";
+    if (value === "dropped" || value === "chưa-đạt" || value === "abandoned") return "err";
+    return "";
+  }
+  function outcomeLabel(outcome) {
+    if (outcome === "wrapped") return "đã đóng";
+    if (outcome === "abandoned") return "đã bỏ";
+    if (outcome === "stalled") return "stalled";
+    return "đang mở";
+  }
+  function parseJson(value) {
+    if (!value) return null;
+    try { return JSON.parse(value); } catch (error) { return null; }
+  }
 
-async function api(path, options) {
-  const opts = options || {};
-  const response = await fetch(path, {
-    method: opts.method || "GET",
-    headers: { "content-type": "application/json", "authorization": "Bearer " + state.token },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  async function api(path, options) {
+    const opts = options || {};
+    const response = await fetch(path, {
+      method: opts.method || "GET",
+      headers: { "content-type": "application/json", "authorization": "Bearer " + state.token },
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    });
+    let data = null;
+    try { data = await response.json(); } catch (error) { data = null; }
+    if (!response.ok || !data || data.ok === false) {
+      const err = new Error((data && data.message) || ("HTTP " + response.status));
+      err.status = response.status;
+      err.code = data && data.code ? String(data.code) : "";
+      err.kind = data && data.kind ? String(data.kind) : "";
+      err.issues = data && Array.isArray(data.issues) ? data.issues : [];
+      throw err;
+    }
+    return data;
+  }
+
+  function handleError(error, title) {
+    if (error && error.status === 401) {
+      state.token = "";
+      try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+      state.screen = "token";
+      state.tokenError = TOKEN_ERROR;
+      state.error = null;
+      render();
+      return;
+    }
+    state.error = {
+      title: title || "Lỗi",
+      message: String((error && error.message) || error || ""),
+      code: error && error.code ? String(error.code) : "",
+      kind: error && error.kind ? String(error.kind) : "",
+      issues: error && error.issues ? error.issues : []
+    };
+    render();
+  }
+
+  function errorBlockHtml() {
+    const err = state.error;
+    if (!err) return "";
+    let html = '<div class="block err" role="alert" style="margin-bottom:10px">';
+    html += '<strong>' + esc(err.title || "Lỗi") + (err.message ? ": " + esc(err.message) : "") + '</strong>';
+    if (err.code || err.kind) {
+      const parts = [];
+      if (err.code) parts.push(err.code);
+      if (err.kind) parts.push(err.kind);
+      html += ' <span class="mono" style="font-size:11.5px;opacity:0.9">(' + esc(parts.join(", ")) + ')</span>';
+    }
+    if (err.issues && err.issues.length) {
+      html += err.issues.map(function(issue) {
+        return '<div style="margin-top:6px;font-size:12px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center">' +
+          '<span class="mono">' + esc(issue.code) + '</span>' +
+          '<span class="chip err">' + esc(issue.kind) + '</span>' +
+          '<span>' + esc(issue.message) + '</span>' +
+          (issue.itemId ? '<span class="mono" style="opacity:0.8">itemId: ' + esc(issue.itemId) + '</span>' : "") +
+          '</div>';
+      }).join("");
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function monoText(value) {
+    return '<span class="mono">' + esc(value) + '</span>';
+  }
+  function kvBlock(label, valueHtml) {
+    return '<div class="block"><div class="kv-k">' + esc(label) + '</div><div class="kv-v">' + valueHtml + '</div></div>';
+  }
+  function emptyBlock(text) {
+    return '<div class="block" style="padding:22px 16px;text-align:center;color:var(--text-muted)">' + esc(text) + '</div>';
+  }
+  function navBtn(act, tab, label, count, active) {
+    return '<button class="v-nav-btn' + (active ? " active" : "") + '" type="button" data-act="' + esc(act) + '" data-tab="' + esc(tab) + '">' +
+      '<span>' + esc(label) + '</span>' +
+      (count != null ? '<span class="nav-num">' + esc(count) + '</span>' : "") +
+      '</button>';
+  }
+  function tagChip(label, cls) {
+    return '<span class="chip ' + (cls || "") + '">' + esc(label) + '</span>';
+  }
+  function timeItem(label, value) {
+    return '<span>' + esc(label) + ': ' + esc(value) + '</span>';
+  }
+  function headHtml(opts) {
+    let html = '<div class="brand"><span class="brand-mark"></span>' + esc(opts.brand) + '</div>';
+    html += '<header class="hero-block">';
+    if (opts.tags || opts.times) {
+      html += '<div class="head-top"><div class="head-tags">' + (opts.tags || "") + '</div>' +
+        '<div class="head-times">' + (opts.times || "") + '</div></div>';
+    }
+    html += '<h1 class="page-title">' + esc(opts.title) + '</h1>';
+    if (opts.desc) html += '<p class="page-desc">' + esc(opts.desc) + '</p>';
+    if (opts.meta) html += '<div class="head-meta">' + opts.meta + '</div>';
+    html += '</header>';
+    return html;
+  }
+
+  function renderVerify(v, allowVerdict) {
+    const isHuman = v.group === "human";
+    const draft = state.verdictDraft && state.verdictDraft.itemId === v.id ? state.verdictDraft : null;
+    const needsReason = draft && (draft.to === "chưa-kiểm" || draft.to === "chưa-đạt");
+    let html = '<div class="block' + (isHuman && v.state === "chưa-làm" ? " focus" : "") + '">';
+    html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">';
+    html += '<div style="font-size:14px;font-weight:500"><span class="code-tag' + (isHuman ? "" : " muted") + '">' + esc(v.code) + '</span>' + esc(v.text) + '</div>';
+    html += '<span class="chip ' + chipCls(v.state) + '">' + esc(v.state) + '</span>';
+    html += '</div>';
+    html += '<div class="meta-line" style="margin:6px 0 0">';
+    html += '<span>group: ' + esc(v.group) + '</span>';
+    html += '<span>updatedAt: ' + esc(fmtShort(v.updatedAt)) + '</span>';
+    if (v.evidence) html += '<span class="mono">evidence: ' + esc(v.evidence) + '</span>';
+    if (v.reason) html += '<span>reason: ' + esc(v.reason) + '</span>';
+    html += '</div>';
+    if (isHuman && allowVerdict) {
+      html += '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:11px">';
+      const options = [
+        { to: "đạt", label: "Đạt" },
+        { to: "chưa-kiểm", label: "Chưa kiểm" },
+        { to: "chưa-đạt", label: "Chưa đạt" }
+      ];
+      options.forEach(function(option) {
+        let style = "";
+        if (draft && draft.to === option.to) {
+          if (option.to === "đạt") style = "background:var(--accent);color:var(--accent-text);font-weight:600";
+          else if (option.to === "chưa-kiểm") style = "background:var(--warn);color:#1a1306;font-weight:600";
+          else style = "background:var(--err);color:#1d0b0b;font-weight:600";
+        }
+        html += '<button class="btn-tonal" type="button" data-act="verdict" data-id="' + esc(v.id) + '" data-to="' + esc(option.to) + '"' +
+          (style ? ' style="' + style + '"' : "") + '>' + esc(option.label) + '</button>';
+      });
+      html += '</div>';
+      if (draft) {
+        html += '<div style="margin-top:10px;display:flex;flex-direction:column;gap:6px">';
+        html += '<input class="text-input" id="v-evidence" aria-label="Bằng chứng" placeholder="Nhập evidence trước khi gửi..." value="' + esc(draft.evidence) + '">';
+        if (needsReason) {
+          html += '<input class="text-input" id="v-reason" aria-label="Lý do" placeholder="Nhập reason (bắt buộc cho ' + esc(draft.to) + ')" value="' + esc(draft.reason) + '">';
+        }
+        html += '<div style="display:flex;gap:6px">';
+        html += '<button class="btn-primary" type="button" data-act="send-verdict">Gửi: ' + esc(draft.to) + '</button>';
+        html += '<button class="btn-tonal" type="button" data-act="verdict-cancel">Huỷ</button>';
+        html += '</div>';
+        if (state.verdictError) html += '<div id="v-error" class="verdict-error">' + esc(state.verdictError) + '</div>';
+        html += '</div>';
+      }
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function journalCategory(type) {
+    if (type === "decision" || type === "correction" || type === "constraint" || type === "dead_end") return "decisions";
+    if (type === "wrap_rejected" || type === "tool_failed") return "errors";
+    return "actions";
+  }
+  function verifyCodeForId(itemId) {
+    const lists = [];
+    if (state.runData && state.runData.verify) lists.push(state.runData.verify);
+    if (state.detail && state.detail.verify) lists.push(state.detail.verify);
+    for (let i = 0; i < lists.length; i += 1) {
+      for (let k = 0; k < lists[i].length; k += 1) {
+        if (lists[i][k].id === itemId) return lists[i][k].code || "";
+      }
+    }
+    return "";
+  }
+  function journalTitle(j) {
+    if (j.decision) return j.decision;
+    if (j.type === "verify_changed" && j.evidence) {
+      const ev = parseJson(j.evidence);
+      if (ev && ev.itemId) {
+        const code = verifyCodeForId(String(ev.itemId)) || String(ev.itemId);
+        return code + " chuyển sang " + String(ev.to || "?");
+      }
+    }
+    if ((j.type === "session_attached" || j.type === "session_resumed") && j.evidence) {
+      const ev = parseJson(j.evidence);
+      if (ev && ev.sessionId) {
+        return (j.type === "session_attached" ? "Gắn session " : "Tiếp tục session ") + String(ev.sessionId) + " vào run";
+      }
+    }
+    if (j.type === "wrap_rejected" && j.evidence) {
+      const ev = parseJson(j.evidence);
+      const first = Array.isArray(ev) ? ev[0] : (ev && ev.issues ? ev.issues[0] : null);
+      if (first && first.message) return "Đóng run bị từ chối: " + String(first.message);
+    }
+    const labels = {
+      gate_approved: "Brief đã được duyệt",
+      run_started: "Bắt đầu lượt chạy",
+      session_attached: "Gắn session vào run",
+      session_resumed: "Tiếp tục session",
+      brief_changed: "Brief được sửa",
+      verify_changed: "Trạng thái tiêu chí thay đổi",
+      wrap_rejected: "Đóng run bị từ chối",
+      wrap_declared_empty: "Xác nhận không có quyết định",
+      run_wrapped: "Run đã đóng",
+      run_abandoned: "Run bị bỏ",
+      alias_suggestion: "Đề xuất gộp alias",
+      alias_confirmed: "Đã xác nhận alias",
+      tool_failed: "Tool lỗi"
+    };
+    return labels[j.type] || j.type;
+  }
+  function renderJournalFilter(entries) {
+    if (!entries.length) return "";
+    const counts = { all: entries.length, decisions: 0, actions: 0, errors: 0 };
+    entries.forEach(function(entry) { counts[journalCategory(entry.type)] += 1; });
+    const options = [
+      { key: "all", label: "Tất cả" },
+      { key: "decisions", label: "Quyết định" },
+      { key: "actions", label: "Hành động" },
+      { key: "errors", label: "Lỗi" }
+    ];
+    return '<div class="filter-row" role="group" aria-label="Lọc journal theo loại">' + options.map(function(option) {
+      return '<button class="filter-btn' + (state.journalFilter === option.key ? " active" : "") + '" type="button" data-act="journal-filter" data-filter="' + option.key + '">' +
+        esc(option.label) + '<span class="nav-num">' + esc(counts[option.key]) + '</span></button>';
+    }).join("") + '</div>';
+  }
+  function renderJournalSection(entries) {
+    if (!entries || !entries.length) return emptyBlock("Chưa có quyết định nào.");
+    const filtered = state.journalFilter === "all"
+      ? entries
+      : entries.filter(function(entry) { return journalCategory(entry.type) === state.journalFilter; });
+    return renderJournalFilter(entries) + '<div class="stack">' +
+      (filtered.length ? filtered.map(renderJournal).join("") : emptyBlock("Không có mục nào thuộc loại này.")) +
+      '</div>';
+  }
+  function renderJournal(j) {
+    const category = journalCategory(j.type);
+    const typeCls = category === "decisions" ? "accent" : (category === "errors" ? "err" : "");
+    let html = '<article class="journal-card">';
+    html += '<div class="journal-head"><div class="journal-head-left">' +
+      '<span class="chip ' + typeCls + '">' + esc(j.type) + '</span>' +
+      '<span class="chip ' + (j.origin === "human" ? "accent" : "") + '">' + esc(j.origin) + '</span>' +
+      '</div><span class="journal-time mono">' + esc(fmtShort(j.createdAt)) + '</span></div>';
+    html += '<h3 class="journal-title">' + esc(journalTitle(j)) + '</h3>';
+    if (j.why) {
+      html += '<div class="journal-why"><span class="journal-key">why</span>' +
+        '<span class="journal-why-text">' + esc(j.why) + '</span></div>';
+    }
+    let fields = "";
+    if (j.rejected) fields += '<div class="journal-field"><span class="journal-key">rejected</span><span class="journal-val">' + esc(j.rejected) + '</span></div>';
+    if (j.evidence) fields += '<div class="journal-field"><span class="journal-key">evidence</span><span class="journal-val mono">' + esc(j.evidence) + '</span></div>';
+    if (fields) html += '<div class="journal-fields">' + fields + '</div>';
+    let tags = "";
+    if (j.refs && j.refs.length) {
+      tags += '<span class="journal-tag-label">refs</span>' + j.refs.map(function(ref) {
+        return '<span class="chip">' + esc(ref) + '</span>';
+      }).join("");
+    }
+    if (j.stale && j.stale.length) {
+      tags += '<span class="journal-tag-label" style="margin-left:4px">stale</span>' + j.stale.map(function(s) {
+        return '<span class="chip err">' + esc(s.ref) + ' (' + esc(s.status) + ')</span>';
+      }).join("");
+    }
+    if (tags) html += '<div class="journal-tags">' + tags + '</div>';
+    html += '</article>';
+    return html;
+  }
+
+  function renderToken() {
+    return '<div class="token-wrap"><div class="block" style="padding:28px 24px">' +
+      '<div class="brand" style="margin-bottom:18px"><span class="brand-mark"></span>runemark</div>' +
+      '<h1 style="font-size:20px;margin-bottom:6px">Nhập token human</h1>' +
+      '<p class="why" style="font-size:13px;margin-bottom:18px">Token nằm tại <span class="mono">~/.local/share/runemark/human.token</span>.</p>' +
+      (state.tokenError ? '<div class="block err" role="alert" style="padding:10px 12px;margin-bottom:12px;font-size:12.5px">' + esc(state.tokenError) + '</div>' : "") +
+      '<input class="text-input mono" id="token-input" type="password" aria-label="Human token" placeholder="Dán token..." value="' + esc(state.tokenInput) + '" style="margin-bottom:10px">' +
+      '<button class="btn-primary" type="button" data-act="save-token" style="width:100%">Lưu token</button>' +
+      '</div></div>';
+  }
+
+  function renderQueue() {
+    const list = state.briefs || [];
+    let cards = "";
+    if (!list.length) {
+      cards = '<div class="block" style="padding:40px 20px;text-align:center;color:var(--text-muted)">Chưa có brief nào.</div>';
+    } else {
+      cards = list.map(function(b) {
+        return '<button class="block clickable" type="button" data-act="open-brief" data-id="' + esc(b.id) + '">' +
+          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">' +
+          '<div><div class="queue-title">' + esc(b.task) + '</div>' +
+          '<div class="queue-desc">' + esc(b.why) + '</div>' +
+          '<div class="mono" style="font-size:11.5px;color:var(--text-muted)">' + esc(b.slug) + ' / ' + esc(fmtShort(b.updatedAt)) + '</div></div>' +
+          '<span class="chip ' + chipCls(b.status) + '">' + esc(b.status) + '</span></div></button>';
+      }).join("");
+    }
+    return '<div class="layout"><main>' +
+      headHtml({
+        brand: "runemark / Hàng đợi",
+        title: "Hàng đợi brief",
+        desc: "Bấm một brief để mở chi tiết."
+      }) +
+      errorBlockHtml() +
+      '<div class="stack">' + cards + '</div>' +
+      '</main><aside class="side-nav"><div>' +
+      '<div class="nav-group-label">Tổng quan</div>' +
+      '<div class="block" style="font-size:12.5px;color:var(--text-soft)">' + esc(list.length) + ' brief trong hàng đợi</div>' +
+      '</div></aside></div>';
+  }
+
+  function renderBriefInfo(brief) {
+    let html = '<div class="kv-grid">';
+    html += kvBlock("slug", monoText(brief.slug));
+    html += kvBlock("status", esc(brief.status));
+    html += kvBlock("context", esc(brief.context || "không có"));
+    html += kvBlock("out", esc(brief.out || "không có"));
+    html += kvBlock("open", esc(brief.open || "không có"));
+    html += kvBlock("createdAt", esc(fmtFull(brief.createdAt)));
+    html += kvBlock("updatedAt", esc(fmtFull(brief.updatedAt)));
+    html += kvBlock("readyAt", brief.readyAt ? esc(fmtFull(brief.readyAt)) : "null");
+    html += kvBlock("id", monoText(brief.id));
+    html += kvBlock("projectId", monoText(brief.projectId));
+    html += '</div>';
+    return html;
+  }
+
+  function renderBrief() {
+    const detail = state.detail;
+    const brief = detail.brief;
+    const items = detail.verify || [];
+    const runs = detail.runs || [];
+    const journal = detail.journal || [];
+    const allowVerdict = runs.some(function(r) { return !r.wrappedAt; });
+    let body = "";
+    if (state.briefTab === "verify") {
+      body = items.length
+        ? '<div class="stack">' + items.map(function(v) { return renderVerify(v, allowVerdict); }).join("") + '</div>'
+        : emptyBlock("Chưa có tiêu chí kiểm.");
+    } else if (state.briefTab === "runs") {
+      body = runs.length
+        ? '<div class="stack">' + runs.map(function(r) {
+            return '<button class="block clickable" type="button" data-act="open-run" data-id="' + esc(r.id) + '">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">' +
+              '<div><div style="font-size:14.5px;font-weight:600;margin-bottom:3px">Attempt #' + esc(r.attempt) +
+              ' / <span class="mono" style="color:var(--text-soft)">' + esc(r.branch || "không có") + '</span></div>' +
+              '<div class="mono" style="font-size:11.5px;color:var(--text-muted)">' + esc(r.id) + ' / started ' + esc(fmtShort(r.startedAt)) + '</div></div>' +
+              '<span class="chip ' + (r.outcome ? chipCls(r.outcome) : "warn") + '">' + esc(outcomeLabel(r.outcome)) + '</span></div></button>';
+          }).join("") + '</div>'
+        : emptyBlock("Chưa có lượt chạy.");
+    } else if (state.briefTab === "journal") {
+      body = renderJournalSection(journal);
+    } else {
+      body = renderBriefInfo(brief);
+    }
+
+    return '<div class="layout"><main>' +
+      headHtml({
+        brand: "runemark / Chi tiết brief",
+        tags: tagChip(brief.slug) + tagChip(brief.status, chipCls(brief.status)),
+        times: timeItem("updatedAt", fmtShort(brief.updatedAt)) + timeItem("readyAt", brief.readyAt ? fmtShort(brief.readyAt) : "null"),
+        title: brief.task,
+        desc: brief.why
+      }) +
+      errorBlockHtml() +
+      body +
+      '</main><aside class="side-nav"><div>' +
+      '<div class="nav-group-label">Đang xem mục</div>' +
+      navBtn("brief-tab", "verify", "Tiêu chí", items.length, state.briefTab === "verify") +
+      navBtn("brief-tab", "runs", "Lượt chạy", runs.length, state.briefTab === "runs") +
+      navBtn("brief-tab", "journal", "Quyết định", journal.length, state.briefTab === "journal") +
+      navBtn("brief-tab", "info", "Thông tin brief", null, state.briefTab === "info") +
+      '</div><div style="display:flex;flex-direction:column;gap:6px">' +
+      '<div class="nav-group-label" style="margin-bottom:0">Hành động brief</div>' +
+      (brief.status === "draft"
+        ? '<button class="btn-primary" type="button" data-act="approve" data-id="' + esc(brief.id) + '" style="width:100%">Duyệt brief</button>'
+        : "") +
+      '<button class="btn-danger" type="button" data-act="drop" data-id="' + esc(brief.id) + '" style="width:100%">Bỏ brief</button>' +
+      '<button class="btn-tonal" type="button" data-act="back-queue" style="width:100%">← Về hàng đợi</button>' +
+      '</div></aside></div>';
+  }
+
+  function snapshotLabel(run) {
+    const snap = parseJson(run.briefSnapshot);
+    if (snap && typeof snap === "object") {
+      const slug = state.detail && state.detail.brief ? state.detail.brief.slug : "";
+      const task = snap.task || "";
+      if (slug && task) return slug + " / " + task;
+      if (task) return task;
+    }
+    return run.briefSnapshot || "null";
+  }
+  function runTask(run) {
+    const snap = parseJson(run.briefSnapshot);
+    if (snap && typeof snap === "object" && snap.task) return snap.task;
+    if (state.detail && state.detail.brief && state.detail.brief.task) return state.detail.brief.task;
+    return "Brief";
+  }
+  function snapshotWhy(run) {
+    const snap = parseJson(run.briefSnapshot);
+    if (snap && typeof snap === "object" && snap.why) return snap.why;
+    return "";
+  }
+  function verifyStatesLabel(run) {
+    const parsed = parseJson(run.verifyStates);
+    if (Array.isArray(parsed)) {
+      return parsed.map(function(item) {
+        return String(item.code || "") + ": " + String(item.state || "");
+      }).join(", ");
+    }
+    return run.verifyStates || "null";
+  }
+
+  function renderRunInfo(run, sessions) {
+    let html = '<div class="kv-grid">';
+    html += kvBlock("run.id", monoText(run.id));
+    html += kvBlock("attempt", esc(run.attempt));
+    html += kvBlock("outcome", esc(run.outcome || "null"));
+    html += kvBlock("branch", monoText(run.branch || "không có"));
+    html += kvBlock("cwd", monoText(run.cwd || "không có"));
+    html += kvBlock("host", esc(run.host || "không có"));
+    html += kvBlock("startedAt", esc(fmtFull(run.startedAt)));
+    html += kvBlock("wrappedAt", run.wrappedAt ? esc(fmtFull(run.wrappedAt)) : "null");
+    html += kvBlock("verifyStates", monoText(verifyStatesLabel(run)));
+    html += kvBlock("briefSnapshot", esc(snapshotLabel(run)));
+    if (sessions.length) {
+      sessions.forEach(function(s) {
+        html += kvBlock("opencodeSessionId", monoText(s.opencodeSessionId));
+        html += kvBlock("attachedAt", esc(fmtFull(s.attachedAt)));
+        html += kvBlock("hostRef", esc(s.hostRef || "không có"));
+      });
+    } else {
+      html += kvBlock("sessions", "chưa có");
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function renderRun() {
+    const runData = state.runData;
+    const run = runData.run;
+    const items = runData.verify || [];
+    const runJournal = runData.journal || [];
+    const sessions = runData.sessions || [];
+    const allowVerdict = !run.wrappedAt;
+    let body = "";
+    if (state.runTab === "verify") {
+      body = items.length
+        ? '<div class="stack">' + items.map(function(v) { return renderVerify(v, allowVerdict); }).join("") + '</div>'
+        : emptyBlock("Chưa có tiêu chí kiểm.");
+    } else if (state.runTab === "journal") {
+      body = renderJournalSection(runJournal);
+    } else {
+      body = renderRunInfo(run, sessions);
+    }
+
+    let wrapPanel = '<div class="block"><div class="nav-group-label">Đóng run (Wrap)</div>';
+    if (run.wrappedAt) {
+      wrapPanel += '<div style="font-size:12.5px;color:var(--text-soft);margin-bottom:6px">Đã đóng lúc ' + esc(fmtShort(run.wrappedAt)) + '</div>';
+    } else {
+      wrapPanel += '<label class="check-row"><input type="checkbox" id="declare-empty"' + (state.declareEmpty ? " checked" : "") + '><span>Không có quyết định đáng ghi</span></label>';
+      wrapPanel += '<button class="btn-primary" type="button" data-act="wrap" data-id="' + esc(run.id) + '" style="width:100%;margin-bottom:6px">Đóng run</button>';
+    }
+    wrapPanel += '<button class="btn-tonal" type="button" data-act="back-brief" data-id="' + esc(run.briefId) + '" style="width:100%">← Quay lại brief</button></div>';
+
+    const slug = state.detail && state.detail.brief ? state.detail.brief.slug : "";
+    const runTags = (slug ? tagChip(slug) : "") +
+      tagChip("Attempt #" + run.attempt) +
+      tagChip(outcomeLabel(run.outcome), run.outcome ? chipCls(run.outcome) : "warn");
+    const runMeta = '<span>branch: <span class="mono">' + esc(run.branch || "không có") + '</span></span>' +
+      '<span>cwd: <span class="mono">' + esc(run.cwd || "không có") + '</span></span>';
+    return '<div class="layout"><main>' +
+      headHtml({
+        brand: "runemark / Lượt chạy & wrap",
+        tags: runTags,
+        times: timeItem("startedAt", fmtShort(run.startedAt)) + timeItem("wrappedAt", run.wrappedAt ? fmtShort(run.wrappedAt) : "null"),
+        title: runTask(run),
+        desc: snapshotWhy(run),
+        meta: runMeta
+      }) +
+      errorBlockHtml() +
+      body +
+      '</main><aside class="side-nav"><div>' +
+      '<div class="nav-group-label">Đang xem mục</div>' +
+      navBtn("run-tab", "verify", "Tiêu chí", items.length, state.runTab === "verify") +
+      navBtn("run-tab", "journal", "Quyết định", runJournal.length, state.runTab === "journal") +
+      navBtn("run-tab", "meta", "Run & Session", null, state.runTab === "meta") +
+      '</div>' + wrapPanel + '</aside></div>';
+  }
+
+  function render() {
+    const app = document.getElementById("app");
+    if (!app) return;
+    if (state.screen === "token") { app.innerHTML = renderToken(); return; }
+    if (state.screen === "queue") { app.innerHTML = renderQueue(); return; }
+    if (state.screen === "brief") {
+      app.innerHTML = state.detail ? renderBrief() : renderQueue();
+      return;
+    }
+    if (state.screen === "run") {
+      app.innerHTML = state.runData ? renderRun() : renderQueue();
+      return;
+    }
+    app.innerHTML = renderToken();
+  }
+
+  async function loadQueue() {
+    state.error = null;
+    const data = await api("/api/state");
+    state.briefs = data.briefs || [];
+    state.detail = null;
+    state.runData = null;
+    state.screen = "queue";
+    state.briefTab = "verify";
+    state.runTab = "verify";
+    state.journalFilter = "all";
+    state.verdictDraft = null;
+    state.verdictError = "";
+    state.declareEmpty = false;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  async function openBrief(id) {
+    state.error = null;
+    const data = await api("/api/briefs/" + encodeURIComponent(id));
+    state.detail = data;
+    state.runData = null;
+    state.screen = "brief";
+    state.briefTab = "verify";
+    state.journalFilter = "all";
+    state.verdictDraft = null;
+    state.verdictError = "";
+    state.declareEmpty = false;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  async function openRun(id) {
+    state.error = null;
+    const data = await api("/api/runs/" + encodeURIComponent(id));
+    state.runData = data;
+    state.screen = "run";
+    state.runTab = "verify";
+    state.journalFilter = "all";
+    state.verdictDraft = null;
+    state.verdictError = "";
+    state.declareEmpty = false;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  async function approveBrief(id) {
+    state.error = null;
+    await api("/api/briefs/" + encodeURIComponent(id) + "/approve", { method: "POST", body: {} });
+    await openBrief(id);
+  }
+
+  async function dropBrief(id) {
+    state.error = null;
+    await api("/api/briefs/" + encodeURIComponent(id) + "/drop", { method: "POST", body: {} });
+    await loadQueue();
+  }
+
+  async function verifyItem(id, to, evidence, reason) {
+    state.error = null;
+    await api("/api/verify/" + encodeURIComponent(id), { method: "POST", body: { to: to, evidence: evidence, reason: reason } });
+    if (state.screen === "run" && state.runData) await openRun(state.runData.run.id);
+    else if (state.detail) await openBrief(state.detail.brief.id);
+  }
+
+  async function wrapRun(id, declareEmpty) {
+    state.error = null;
+    try {
+      await api("/api/runs/" + encodeURIComponent(id) + "/wrap", { method: "POST", body: { declareEmpty: declareEmpty } });
+    } catch (error) {
+      handleError(error, "Lỗi đóng run");
+      return;
+    }
+    await openRun(id);
+  }
+
+  async function saveToken() {
+    const value = (state.tokenInput || "").trim();
+    if (!value) {
+      state.tokenError = TOKEN_ERROR;
+      render();
+      return;
+    }
+    state.token = value;
+    state.tokenError = "";
+    state.error = null;
+    try { localStorage.setItem(STORAGE_KEY, value); } catch (error) {}
+    try {
+      await loadQueue();
+    } catch (error) {
+      if (error && error.status === 401) handleError(error);
+      else {
+        state.tokenError = String((error && error.message) || error || "Lỗi");
+        render();
+      }
+    }
+  }
+
+  async function sendVerdict() {
+    const draft = state.verdictDraft;
+    if (!draft) return;
+    const evidence = (draft.evidence || "").trim();
+    const reason = (draft.reason || "").trim();
+    const needsReason = draft.to === "chưa-kiểm" || draft.to === "chưa-đạt";
+    if (!evidence) {
+      state.verdictError = "Cần nhập evidence trước khi gửi.";
+      render();
+      const input = document.getElementById("v-evidence");
+      if (input) input.focus();
+      return;
+    }
+    if (needsReason && !reason) {
+      state.verdictError = "Cần nhập reason cho " + draft.to + ".";
+      render();
+      const input = document.getElementById("v-reason");
+      if (input) input.focus();
+      return;
+    }
+    state.verdictError = "";
+    state.verdictDraft = null;
+    try {
+      await verifyItem(draft.itemId, draft.to, evidence, reason);
+    } catch (error) {
+      state.verdictDraft = draft;
+      handleError(error);
+    }
+  }
+
+  document.addEventListener("click", function(event) {
+    if (!event.target || !event.target.closest) return;
+    const target = event.target.closest("[data-act]");
+    if (!target) return;
+    const act = target.getAttribute("data-act");
+    const id = target.getAttribute("data-id") || "";
+    if (act === "save-token") {
+      saveToken();
+    } else if (act === "open-brief") {
+      openBrief(id).catch(function(error) { handleError(error); });
+    } else if (act === "open-run") {
+      openRun(id).catch(function(error) { handleError(error); });
+    } else if (act === "back-queue") {
+      loadQueue().catch(function(error) { handleError(error); });
+    } else if (act === "back-brief") {
+      openBrief(id).catch(function(error) { handleError(error); });
+    } else if (act === "brief-tab") {
+      state.briefTab = target.getAttribute("data-tab") || "verify";
+      state.verdictError = "";
+      render();
+    } else if (act === "run-tab") {
+      state.runTab = target.getAttribute("data-tab") || "verify";
+      state.verdictError = "";
+      render();
+    } else if (act === "journal-filter") {
+      state.journalFilter = target.getAttribute("data-filter") || "all";
+      render();
+    } else if (act === "approve") {
+      approveBrief(id).catch(function(error) { handleError(error); });
+    } else if (act === "drop") {
+      dropBrief(id).catch(function(error) { handleError(error); });
+    } else if (act === "verdict") {
+      state.verdictDraft = {
+        itemId: id,
+        to: target.getAttribute("data-to") || "",
+        evidence: "",
+        reason: ""
+      };
+      state.verdictError = "";
+      render();
+      const input = document.getElementById("v-evidence");
+      if (input) input.focus();
+    } else if (act === "verdict-cancel") {
+      state.verdictDraft = null;
+      state.verdictError = "";
+      render();
+    } else if (act === "send-verdict") {
+      sendVerdict();
+    } else if (act === "wrap") {
+      wrapRun(id, state.declareEmpty).catch(function(error) { handleError(error, "Lỗi đóng run"); });
+    }
   });
-  const data = await response.json();
-  if (!response.ok || data.ok === false) {
-    const error = new Error(data.message || ("HTTP " + response.status));
-    error.issues = data.issues || [];
-    throw error;
+
+  document.addEventListener("input", function(event) {
+    const el = event.target;
+    if (!el || !el.id) return;
+    if (el.id === "token-input") {
+      state.tokenInput = el.value;
+    } else if (el.id === "v-evidence" && state.verdictDraft) {
+      state.verdictDraft.evidence = el.value;
+      if (state.verdictError) {
+        state.verdictError = "";
+        const err = document.getElementById("v-error");
+        if (err) err.textContent = "";
+      }
+    } else if (el.id === "v-reason" && state.verdictDraft) {
+      state.verdictDraft.reason = el.value;
+      if (state.verdictError) {
+        state.verdictError = "";
+        const err = document.getElementById("v-error");
+        if (err) err.textContent = "";
+      }
+    }
+  });
+
+  document.addEventListener("change", function(event) {
+    if (event.target && event.target.id === "declare-empty") {
+      state.declareEmpty = event.target.checked;
+    }
+  });
+
+  document.addEventListener("keydown", function(event) {
+    if (event.key !== "Enter" || !event.target || event.target.id !== "token-input") return;
+    event.preventDefault();
+    saveToken();
+  });
+
+  if (state.token) {
+    state.screen = "queue";
+    loadQueue().catch(function(error) { handleError(error); });
+  } else {
+    render();
   }
-  return data;
-}
-
-function setError(error) {
-  let message = error ? String(error.message || error) : "";
-  if (error && error.issues && error.issues.length) message += " " + JSON.stringify(error.issues);
-  state.error = message;
-  render();
-}
-
-function outcomeLabel(outcome) {
-  if (outcome === "wrapped") return "đã đóng";
-  if (outcome === "abandoned") return "đã bỏ";
-  return "đang mở";
-}
-
-function stateClass(value) {
-  if (value === "đạt") return "done";
-  if (value === "chưa-đạt") return "bad";
-  if (value === "chờ-human" || value === "chưa-kiểm") return "wait";
-  return "";
-}
-
-async function loadQueue() {
-  state.error = "";
-  state.detail = null;
-  state.run = null;
-  const data = await api("/api/state");
-  state.briefs = data.briefs || [];
-  render();
-}
-
-async function openBrief(id) {
-  state.error = "";
-  const data = await api("/api/briefs/" + encodeURIComponent(id));
-  state.detail = data;
-  state.run = null;
-  render();
-}
-
-async function openRun(id) {
-  state.error = "";
-  const data = await api("/api/runs/" + encodeURIComponent(id));
-  state.run = data;
-  render();
-}
-
-async function approveBrief(id) {
-  await api("/api/briefs/" + encodeURIComponent(id) + "/approve", { method: "POST", body: {} });
-  await openBrief(id);
-}
-
-async function dropBrief(id) {
-  await api("/api/briefs/" + encodeURIComponent(id) + "/drop", { method: "POST", body: {} });
-  await loadQueue();
-}
-
-async function verifyItem(id, to, evidence, reason) {
-  await api("/api/verify/" + encodeURIComponent(id), { method: "POST", body: { to, evidence, reason } });
-  if (state.run) await openRun(state.run.run.id);
-  else if (state.detail) await openBrief(state.detail.brief.id);
-}
-
-async function wrapRun(id, declareEmpty) {
-  await api("/api/runs/" + encodeURIComponent(id) + "/wrap", { method: "POST", body: { declareEmpty } });
-  await openRun(id);
-}
-
-function hVerifyTable(items) {
-  if (!items || !items.length) return '<p class="empty">Chưa có tiêu chí kiểm.</p>';
-  const rows = items.map(function (item) {
-    const actions = item.group === "human"
-      ? '<button class="btn-mini" data-act="verify" data-id="' + esc(item.id) + '" data-to="đạt">Đạt</button> ' +
-        '<button class="btn-mini" data-act="verify" data-id="' + esc(item.id) + '" data-to="chưa-kiểm">Chưa kiểm</button> ' +
-        '<button class="btn-mini" data-act="verify" data-id="' + esc(item.id) + '" data-to="chưa-đạt">Chưa đạt</button>'
-      : '<span class="muted">agent</span>';
-    return '<tr><td><span class="item-code">' + esc(item.code) + '</span><span class="item-group">' + esc(item.group) + '</span></td>' +
-      '<td>' + esc(item.text) + '<div class="evidence"><span class="state ' + stateClass(item.state) + '">' + esc(item.state) + '</span>' +
-      (item.reason ? ' ' + esc(item.reason) : '') + (item.evidence ? '<br>' + esc(item.evidence) : '') + '</div></td>' +
-      '<td>' + actions + '</td></tr>';
-  }).join("");
-  return '<table><thead><tr><th>Mục</th><th>Mong muốn và bằng chứng</th><th>Chốt</th></tr></thead><tbody>' + rows + '</tbody></table>';
-}
-
-function hJournal(entries) {
-  if (!entries || !entries.length) return '<p class="empty">Chưa có quyết định nào.</p>';
-  return '<div class="timeline">' + entries.map(function (entry) {
-    return '<article class="entry"><div class="entry-head"><span class="entry-type">' + esc(entry.type) + '</span>' +
-      '<span class="muted">' + esc(entry.origin) + ' - ' + esc(fdate(entry.createdAt)) + '</span></div>' +
-      (entry.decision ? '<p><span class="label">Quyết định</span>' + esc(entry.decision) + '</p>' : '') +
-      (entry.why ? '<p><span class="label">Vì sao</span>' + esc(entry.why) + '</p>' : '') +
-      (entry.rejected ? '<p><span class="label">Đã loại</span>' + esc(entry.rejected) + '</p>' : '') +
-      (entry.evidence ? '<p class="muted">' + esc(entry.evidence) + '</p>' : '') +
-      (entry.refs && entry.refs.length ? '<p class="muted code">refs: ' + esc(entry.refs.join(", ")) + '</p>' : '') +
-      (entry.stale && entry.stale.length ? '<p class="muted">stale: ' + esc(JSON.stringify(entry.stale)) + '</p>' : '') +
-      '</article>';
-  }).join("") + '</div>';
-}
-
-function renderQueue() {
-  const queue = document.getElementById("queue");
-  if (!state.briefs.length) {
-    queue.innerHTML = '<p class="empty">Chưa có brief.</p>';
-    return;
-  }
-  queue.innerHTML = state.briefs.map(function (brief) {
-    const active = state.detail && state.detail.brief.id === brief.id ? " active" : "";
-    return '<button class="q-item' + active + '" data-act="open-brief" data-id="' + esc(brief.id) + '">' +
-      '<span class="q-slug">' + esc(brief.slug) + '</span>' +
-      '<span class="q-status s-' + esc(brief.status) + '">' + esc(brief.status) + '</span>' +
-      '<span class="q-task">' + esc(brief.task) + '</span></button>';
-  }).join("");
-}
-
-function renderBrief() {
-  const brief = state.detail.brief;
-  const runs = state.detail.runs || [];
-  const actions = (brief.status === "draft"
-    ? '<button class="btn primary" data-act="approve" data-id="' + esc(brief.id) + '">Duyệt brief</button> '
-    : "") +
-    '<button class="btn danger" data-act="drop" data-id="' + esc(brief.id) + '">Bỏ brief</button>';
-  return '<div class="topbar"><div class="crumbs"><button class="btn-mini" data-act="back-queue">Hàng đợi</button><span>/</span><span>' + esc(brief.slug) + '</span></div>' +
-    '<span class="q-status s-' + esc(brief.status) + '">' + esc(brief.status) + '</span></div>' +
-    '<h1>' + esc(brief.slug) + '</h1>' +
-    '<p class="lead">' + esc(brief.task) + '</p>' +
-    '<p class="muted">' + esc(brief.why) + '</p>' +
-    '<div class="actions">' + actions + '</div>' +
-    '<div class="meta-grid">' +
-      '<div><div class="meta-label">Context</div><div class="meta-value">' + esc(brief.context || "không có") + '</div></div>' +
-      '<div><div class="meta-label">Ngoài phạm vi</div><div class="meta-value">' + esc(brief.out || "không có") + '</div></div>' +
-      '<div><div class="meta-label">Câu hỏi mở</div><div class="meta-value">' + esc(brief.open || "không có") + '</div></div>' +
-      '<div><div class="meta-label">Tạo lúc</div><div class="meta-value">' + esc(fdate(brief.createdAt)) + '</div></div>' +
-    '</div>' +
-    '<section class="section"><div class="section-head"><h2>Tiêu chí kiểm</h2></div>' + hVerifyTable(state.detail.verify || []) + '</section>' +
-    '<section class="section"><div class="section-head"><h2>Lượt chạy</h2></div>' +
-      (runs.length ? runs.map(function (run) {
-        return '<div class="run-row"><span>Lượt ' + esc(run.attempt) + ' <span class="run-meta">' + esc(outcomeLabel(run.outcome)) + '</span></span>' +
-          '<button class="btn-mini" data-act="open-run" data-id="' + esc(run.id) + '">Mở run</button></div>';
-      }).join("") : '<p class="empty">Chưa có lượt chạy.</p>') + '</section>' +
-    '<section class="section"><div class="section-head"><h2>Quyết định</h2></div>' + hJournal(state.detail.journal || []) + '</section>';
-}
-
-function renderRun() {
-  const run = state.run.run;
-  const sessions = state.run.sessions || [];
-  const items = state.run.verify || (state.detail && state.detail.verify) || [];
-  const journal = state.run.journal || [];
-  return '<div class="topbar"><div class="crumbs"><button class="btn-mini" data-act="back-brief" data-id="' + esc(run.briefId) + '">Quay lại brief</button>' +
-    '<span>/</span><span>Lượt ' + esc(run.attempt) + '</span></div><span class="q-status s-' + (run.outcome ? "ready" : "draft") + '">' + esc(outcomeLabel(run.wrappedAt ? run.outcome : null)) + '</span></div>' +
-    '<h1>Lượt ' + esc(run.attempt) + '</h1>' +
-    '<p class="muted code">' + esc(run.id) + '</p>' +
-    '<div class="meta-grid">' +
-      '<div><div class="meta-label">Bắt đầu</div><div class="meta-value">' + esc(fdate(run.startedAt)) + '</div></div>' +
-      '<div><div class="meta-label">Đóng lúc</div><div class="meta-value">' + esc(fdate(run.wrappedAt) || "chưa đóng") + '</div></div>' +
-      '<div><div class="meta-label">Branch</div><div class="meta-value">' + esc(run.branch || "không có") + '</div></div>' +
-      '<div><div class="meta-label">Session</div><div class="meta-value">' + (sessions.length ? sessions.map(function (s) {
-        return '<div class="code">' + esc(s.opencodeSessionId) + '</div>';
-      }).join("") : "chưa có") + '</div></div>' +
-    '</div>' +
-    '<section class="section"><div class="section-head"><h2>Tiêu chí kiểm</h2></div>' + hVerifyTable(items) + '</section>' +
-    '<section class="section"><div class="section-head"><h2>Đóng run</h2></div>' +
-      '<div class="wrap-box"><label><input type="checkbox" id="declare-empty"> Không có quyết định đáng ghi</label>' +
-      '<button class="btn primary" data-act="wrap" data-id="' + esc(run.id) + '">Đóng run</button></div></section>' +
-    '<section class="section"><div class="section-head"><h2>Quyết định</h2></div>' + hJournal(journal) + '</section>';
-}
-
-function render() {
-  const tokenStatus = document.getElementById("token-status");
-  tokenStatus.textContent = state.token ? "token đã lưu" : "chưa có token";
-  document.getElementById("token-box").className = state.token ? "token-box hidden" : "token-box";
-  renderQueue();
-  const app = document.getElementById("app");
-  if (!state.token) { app.innerHTML = ""; return; }
-  let html = "";
-  if (state.error) html += '<div class="alert">' + esc(state.error) + '</div>';
-  if (state.run) html += renderRun();
-  else if (state.detail) html += renderBrief();
-  else html += '<div class="welcome"><h1>Chọn một brief</h1><p class="muted">Hàng đợi ở bên trái. Panel chỉ đọc và chốt.</p></div>';
-  app.innerHTML = html;
-}
-
-function humanVerify(id, to) {
-  const evidence = prompt("Bằng chứng (evidence)") || "";
-  let reason = "";
-  if (to === "chưa-kiểm" || to === "chưa-đạt") reason = prompt("Lý do (reason)") || "";
-  return verifyItem(id, to, evidence, reason);
-}
-
-function doWrap(id) {
-  const box = document.getElementById("declare-empty");
-  return wrapRun(id, Boolean(box && box.checked));
-}
-
-document.addEventListener("click", function (event) {
-  const button = event.target.closest("button[data-act]");
-  if (!button) return;
-  const act = button.getAttribute("data-act");
-  const id = button.getAttribute("data-id") || "";
-  const to = button.getAttribute("data-to") || "";
-  if (act === "open-brief") openBrief(id).catch(setError);
-  else if (act === "open-run") openRun(id).catch(setError);
-  else if (act === "back-queue") loadQueue().catch(setError);
-  else if (act === "back-brief") openBrief(id).catch(setError);
-  else if (act === "approve") approveBrief(id).catch(setError);
-  else if (act === "drop") dropBrief(id).catch(setError);
-  else if (act === "wrap") doWrap(id).catch(setError);
-  else if (act === "verify") humanVerify(id, to).catch(setError);
-});
-
-document.getElementById("token-save").addEventListener("click", function () {
-  state.token = document.getElementById("token-input").value.trim();
-  localStorage.setItem("runemark-token", state.token);
-  state.error = "";
-  loadQueue().catch(setError);
-});
-
-if (state.token) loadQueue().catch(setError);
-else render();
+})();
 </script>
 </body>
 </html>`;

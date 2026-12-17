@@ -67,3 +67,4 @@ Mỗi dòng là một quyết định. Khi một quyết định bị thay, gi�
   - SQLite dùng `bun:sqlite` WAL.
   - Lõi giữ TS thuần, hạn chế API riêng của Bun để còn đường lùi sang Node.
   - Không chọn Rust vì sẽ tách schema làm hai nơi và plugin/panel/MCP vốn đã là TS.
+- **D41:** Panel dùng layout Hướng 3 Variant A (khối vuông sắc nét, slate + teal): nội dung chính cột trái, nav mục và hành động cột phải, hàng đợi là màn riêng; không dùng đường kẻ để chia layout hay component, tách nhóm bằng nền và khoảng trống; nhãn field giữ tiếng Anh, H1 là task của brief.
