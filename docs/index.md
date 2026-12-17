@@ -9,5 +9,6 @@
 | [open-questions.md](open-questions.md) | Còn câu nào chưa quyết, và hệ quả nếu để lâu là gì |
 | [roadmap.md](roadmap.md) | Milestone nào trước, mốc nào là MVP, đóng mỗi mốc bằng bằng chứng gì |
 | [evals/ms-3.md](evals/ms-3.md) | Kết quả eval sáu scenario của skill `work` cho MS-3 |
+| [evals/ms-4.md](evals/ms-4.md) | Kết quả kiểm panel, HTTP server và token hai vai cho MS-4 |
 | [specs/store-schema.md](specs/store-schema.md) | Schema store và migration, bản nháp chờ duyệt |
 | [specs/state-machine.md](specs/state-machine.md) | Luật chuyển trạng thái, phân quyền, gate và wrap, bản nháp chờ duyệt |

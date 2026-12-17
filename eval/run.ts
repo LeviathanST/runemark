@@ -1,9 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cliPath, scenarios } from "./scenarios.ts";
 import type { Scenario } from "./scenarios.ts";
+import { startServer } from "../src/server/http.ts";
+import { createMachine } from "../src/store/queries.ts";
 
 const repoRoot = resolve(import.meta.dir, "..");
 const filter = process.argv[2];
@@ -24,15 +25,19 @@ const results: {
   error?: string;
 }[] = [];
 
-function runOnce(scenario: Scenario, index: number): void {
+async function runOnce(scenario: Scenario, index: number): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "runemark-eval-"));
   const dbPath = join(dir, "runemark.db");
   const logPath = join(dir, "mcp.log");
   try {
     const setup = scenario.setup(dir, dbPath);
+    process.env.RUNEMARK_DB = dbPath;
+    const started = startServer({ port: 0, tokenPath: join(dir, "human.token") });
+    const agent = createMachine(started.db, { label: "eval-agent", role: "agent" });
     const env: Record<string, string> = {
       ...(process.env as Record<string, string>),
-      RUNEMARK_DB: dbPath,
+      RUNEMARK_URL: started.url,
+      RUNEMARK_TOKEN: agent.token,
       RUNEMARK_CLI: cliPath,
       RUNEMARK_MCP_LOG: logPath,
     };
@@ -44,15 +49,28 @@ function runOnce(scenario: Scenario, index: number): void {
 
     let error: string | undefined;
     try {
-      execFileSync("opencode", args, {
+      const proc = Bun.spawn(["opencode", ...args], {
         cwd: dir,
         env,
-        timeout: 180_000,
-        maxBuffer: 20 * 1024 * 1024,
-        stdio: ["ignore", "pipe", "pipe"],
+        stdout: "ignore",
+        stderr: "pipe",
       });
+      const timeout = new Promise<"timeout">((resolveTimeout) => {
+        setTimeout(() => resolveTimeout("timeout"), 180_000);
+      });
+      const outcome = await Promise.race([proc.exited.then((code) => ({ code })), timeout]);
+      if (outcome === "timeout") {
+        proc.kill();
+        error = "timeout after 180s";
+      } else if (outcome.code !== 0) {
+        const stderr = await new Response(proc.stderr).text();
+        error = `exit ${outcome.code}: ${stderr.slice(0, 300)}`;
+      }
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      started.server.stop(true);
+      started.db.close();
     }
 
     const check = setup.check({ dir, dbPath, logPath, runId: setup.runId });
@@ -70,7 +88,7 @@ function runOnce(scenario: Scenario, index: number): void {
 
 for (const scenario of selected) {
   for (let index = 1; index <= runs; index += 1) {
-    runOnce(scenario, index);
+    await runOnce(scenario, index);
   }
 }
 

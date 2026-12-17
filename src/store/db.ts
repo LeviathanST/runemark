@@ -134,6 +134,13 @@ CREATE TABLE journal_anchors (
 CREATE INDEX idx_journal_anchors_journal ON journal_anchors(journal_id);
 `),
   },
+  {
+    version: 3,
+    up: (db) =>
+      db.exec(
+        "ALTER TABLE machines ADD COLUMN role TEXT NOT NULL DEFAULT 'agent' CHECK (role IN ('human', 'agent'));",
+      ),
+  },
 ];
 
 export function migrate(db: Database, list: Migration[] = migrations): void {

@@ -58,7 +58,7 @@ timeline
 - Phụ thuộc: MS-2 đóng.
 - Câu hỏi mở: model nào dùng làm mốc, và có cần chạy thêm một model đắt hơn không.
 
-### [ ] MS-4: Panel
+### [x] MS-4: Panel
 
 - Kết quả: Human duyệt gate, chốt mục human và review wrap trên panel, không phải qua chat.
 - Có gì: ba màn theo D22, quyền panel tách khỏi token agent theo D28.

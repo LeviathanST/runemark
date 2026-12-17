@@ -111,3 +111,13 @@ export type StaleRef = {
   ref: string;
   status: "changed" | "missing" | "appeared" | "no_anchor";
 };
+
+export type MachineRole = "human" | "agent";
+
+export type Machine = {
+  id: string;
+  label: string;
+  role: MachineRole;
+  createdAt: string;
+  revokedAt: string | null;
+};

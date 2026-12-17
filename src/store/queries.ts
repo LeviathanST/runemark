@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import type {
@@ -7,6 +7,8 @@ import type {
   BriefStatus,
   JournalEntry,
   JournalType,
+  Machine,
+  MachineRole,
   Project,
   Run,
   RunOutcome,
@@ -737,4 +739,55 @@ export function latestVerifyActor(db: Database, itemId: string): ActorKind | nul
     }
   }
   return null;
+}
+
+type MachineRow = {
+  id: string;
+  label: string;
+  role: MachineRole;
+  created_at: string;
+  revoked_at: string | null;
+};
+
+function mapMachine(row: MachineRow): Machine {
+  return {
+    id: row.id,
+    label: row.label,
+    role: row.role,
+    createdAt: row.created_at,
+    revokedAt: row.revoked_at,
+  };
+}
+
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function createMachine(
+  db: Database,
+  input: { label: string; role: MachineRole },
+): { machine: Machine; token: string } {
+  const id = randomUUID();
+  const token = randomBytes(32).toString("hex");
+  db.query(
+    "INSERT INTO machines (id, label, token_hash, role, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, NULL)",
+  ).run(id, input.label, hashToken(token), input.role, now());
+  const row = db.query("SELECT * FROM machines WHERE id = ?").get(id) as MachineRow;
+  return { machine: mapMachine(row), token };
+}
+
+export function findMachineByToken(db: Database, token: string): Machine | null {
+  const row = db
+    .query("SELECT * FROM machines WHERE token_hash = ? AND revoked_at IS NULL")
+    .get(hashToken(token)) as MachineRow | null;
+  return row ? mapMachine(row) : null;
+}
+
+export function listMachines(db: Database): Machine[] {
+  const rows = db.query("SELECT * FROM machines ORDER BY created_at ASC").all() as MachineRow[];
+  return rows.map(mapMachine);
+}
+
+export function revokeMachine(db: Database, id: string): void {
+  db.query("UPDATE machines SET revoked_at = ? WHERE id = ?").run(now(), id);
 }
