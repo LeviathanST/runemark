@@ -6,10 +6,48 @@ A **brief** is the task contract: what to do, why, what to read, and how to prov
 
 The human uses a local panel to approve a brief, judge human-only verify items, and review a run at wrap. Agents use MCP tools and one skill. The store is a local SQLite database served over HTTP.
 
-## Status
+## Install
 
-Design phase. No code yet.
+Requires Bun and OpenCode.
 
-- Stack: Bun + TypeScript.
+```sh
+bun add -g @leviathanst/runemark
+runemark setup
+runemark doctor
+```
+
+`setup` is idempotent. It creates human and agent tokens with mode 0600, links the `work` skill and OpenCode plugin, adds the global `AGENTS.md` trigger, registers MCP `runemark`, and installs the `runemark.service` user service. Use `--dry-run`, `--no-service`, or `--no-opencode` to inspect or skip parts.
+
+## Use
+
+Run from a repository:
+
+```sh
+runemark open
+runemark open <seed>
+```
+
+`open <seed>` starts an OpenCode briefing session with the project id and seed. `open` without a seed continues an active run, starts the newest ready brief, or resumes a draft briefing. The server and panel run at `http://127.0.0.1:7878` after setup.
+
+The `runemark mcp` command is the stdio MCP server configured in OpenCode. It reads the agent token and talks to the local HTTP server.
+
+## CLI
+
+| Command | Purpose |
+|---|---|
+| `runemark setup` | Install tokens, OpenCode integration, MCP config and user service |
+| `runemark open [seed]` | Open a briefing, start/continue a run and attach the OpenCode session |
+| `runemark doctor` | Check database, tokens, server, OpenCode integration and service |
+| `runemark serve` | Run the HTTP server and panel |
+| `runemark mcp` | Run the stdio MCP server |
+| `runemark brief`, `runemark run`, `runemark verify`, `runemark wrap` | Human store operations |
+| `runemark attach`, `runemark pointer` | Session binding and context pointer used by the plugin |
+
+## Development
+
+```sh
+bun test
+bun src/cli.ts serve
+```
 
 Start with [RECIPE.md](RECIPE.md). Details live in [docs/](docs/index.md).

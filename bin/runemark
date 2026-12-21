@@ -1,3 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
-exec bun "$(dirname "$0")/../src/cli.ts" "$@"
+src="${BASH_SOURCE[0]:-$0}"
+while [ -L "$src" ]; do
+  dir="$(cd -P "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  [[ "$src" != /* ]] && src="$dir/$src"
+done
+dir="$(cd -P "$(dirname "$src")" && pwd)"
+if [ -n "${RUNEMARK_BUN:-}" ]; then
+  bun_bin="$RUNEMARK_BUN"
+elif command -v bun >/dev/null 2>&1; then
+  bun_bin="$(command -v bun)"
+elif [ -x "$HOME/.bun/bin/bun" ]; then
+  bun_bin="$HOME/.bun/bin/bun"
+else
+  echo "runemark requires bun on PATH" >&2
+  exit 127
+fi
+exec "$bun_bin" "$dir/../src/cli.ts" "$@"

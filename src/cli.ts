@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
-import { humanTokenPath, readHumanToken } from "./server/tokens.ts";
+import { humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.ts";
 import { startServer } from "./server/http.ts";
+import { doctorRunemark, setupRunemark } from "./install.ts";
+import { runemarkOpen } from "./open.ts";
 
 const base = (process.env.RUNEMARK_URL ?? "http://127.0.0.1:7878").replace(/\/$/, "");
 const token = process.env.RUNEMARK_TOKEN ?? readHumanToken() ?? "";
@@ -32,6 +34,30 @@ function flags(args: string[]): Record<string, string | boolean> {
   return result;
 }
 
+function parseArgs(args: string[]): {
+  positionals: string[];
+  options: Record<string, string | boolean>;
+} {
+  const positionals: string[] = [];
+  const options: Record<string, string | boolean> = {};
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (!arg.startsWith("--")) {
+      positionals.push(arg);
+      continue;
+    }
+    const key = arg.slice(2);
+    const next = args[index + 1];
+    if (next && !next.startsWith("--")) {
+      options[key] = next;
+      index += 1;
+    } else {
+      options[key] = true;
+    }
+  }
+  return { positionals, options };
+}
+
 async function api(path: string, method = "GET", body?: unknown): Promise<any> {
   if (!token) {
     throw new Error(`No token. Run \`runemark serve\` and read ${humanTokenPath()}, or set RUNEMARK_TOKEN.`);
@@ -56,6 +82,40 @@ async function api(path: string, method = "GET", body?: unknown): Promise<any> {
 async function main(): Promise<void> {
   const [command, sub, ...rest] = process.argv.slice(2);
   const options = flags(rest);
+
+  if (command === "mcp") {
+    if (!process.env.RUNEMARK_TOKEN) {
+      const agent = readAgentToken();
+      if (agent) process.env.RUNEMARK_TOKEN = agent;
+    }
+    await import("./mcp/server.ts");
+    return;
+  }
+
+  if (command === "setup") {
+    const parsed = parseArgs(process.argv.slice(3));
+    const result = setupRunemark({
+      dryRun: Boolean(parsed.options["dry-run"]),
+      noService: Boolean(parsed.options["no-service"]),
+      noOpencode: Boolean(parsed.options["no-opencode"]),
+    });
+    out(result);
+    if (!result.ok) process.exitCode = 1;
+    return;
+  }
+
+  if (command === "doctor") {
+    const result = await doctorRunemark();
+    out(result);
+    if (!result.ok) process.exitCode = 1;
+    return;
+  }
+
+  if (command === "open") {
+    const parsed = parseArgs(process.argv.slice(3));
+    await runemarkOpen({ seed: parsed.positionals.join(" ") });
+    return;
+  }
 
   if (command === "serve") {
     const serveOptions = flags(process.argv.slice(2));

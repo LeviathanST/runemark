@@ -205,6 +205,11 @@ export function getProject(db: Database, id: string): Project | null {
   return row ? mapProject(row) : null;
 }
 
+export function listProjects(db: Database): Project[] {
+  const rows = db.query("SELECT * FROM projects ORDER BY created_at DESC").all() as ProjectRow[];
+  return rows.map(mapProject);
+}
+
 export function findProjectByRemote(db: Database, remote: string): Project | null {
   const row = db
     .query(

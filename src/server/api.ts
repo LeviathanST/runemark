@@ -14,6 +14,7 @@ import {
   listJournalByBrief,
   listJournalByRun,
   listMachines,
+  listProjects,
   listRunsByBrief,
   listSessionsByRun,
   listVerifyByBrief,
@@ -94,6 +95,11 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
       if (method === "GET" && path === "/api/state") {
         requireHuman(actor);
         return json({ ok: true, briefs: listBriefs(db) });
+      }
+
+      if (method === "GET" && path === "/api/projects") {
+        requireHuman(actor);
+        return json({ ok: true, projects: listProjects(db) });
       }
 
       if (method === "POST" && path === "/api/projects") {
