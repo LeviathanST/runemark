@@ -126,4 +126,108 @@ describe("http api", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("AC-9 keeps declareEmpty human-only and exposes human unlock", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runemark-api-contract-"));
+    const dbPath = join(dir, "runemark.db");
+    const tokenPath = join(dir, "human.token");
+    const previous = process.env.RUNEMARK_DB;
+    process.env.RUNEMARK_DB = dbPath;
+    const started = startServer({ port: 0, tokenPath });
+    const humanToken = readHumanToken(tokenPath)!;
+    const humanHeaders = { authorization: `Bearer ${humanToken}`, "content-type": "application/json" };
+
+    const post = async (path: string, headers: Record<string, string>, body: unknown) =>
+      (await (
+        await fetch(`${started.url}${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).json()) as Record<string, any>;
+
+    try {
+      const project = await post("/api/projects", humanHeaders, {
+        remote: "github.com/test/contract",
+        rootCommit: "contract-root",
+      });
+      const brief = await post("/api/briefs", humanHeaders, {
+        projectId: project.project.id,
+        slug: "contract",
+        task: "Contract test",
+        why: "Verify lock",
+      });
+      const verify = await post(`/api/briefs/${brief.brief.id}/verify`, humanHeaders, {
+        code: "V1",
+        group: "agent",
+        text: "Agent check",
+      });
+      await post(`/api/briefs/${brief.brief.id}/approve`, humanHeaders, {});
+      const run = await post("/api/runs", humanHeaders, { briefId: brief.brief.id, cwd: dir });
+      const machine = await post("/api/machines", humanHeaders, { label: "contract-agent" });
+      const agentHeaders = { authorization: `Bearer ${machine.token}`, "content-type": "application/json" };
+
+      const badDeclare = await post(`/api/runs/${run.run.id}/wrap`, agentHeaders, { declareEmpty: true });
+      expect(badDeclare.ok).toBe(false);
+      expect(badDeclare.code).toBe("human_only");
+
+      const rejectedWrap = await post(`/api/runs/${run.run.id}/wrap`, agentHeaders, { declareEmpty: false });
+      expect(rejectedWrap.ok).toBe(false);
+      expect(rejectedWrap.issues.some((issue: any) => issue.code === "verify_unfinished")).toBe(true);
+
+      const lockedUpdate = await post(`/api/verify/${verify.item.id}`, agentHeaders, {
+        to: "đạt",
+        evidence: "test green",
+      });
+      expect(lockedUpdate.ok).toBe(false);
+      expect(lockedUpdate.code).toBe("verify_locked");
+
+      const agentUnlock = await post(`/api/verify/${verify.item.id}/unlock`, agentHeaders, {
+        reason: "let me retry",
+      });
+      expect(agentUnlock.ok).toBe(false);
+      expect(agentUnlock.code).toBe("human_only");
+
+      const unlocked = await post(`/api/verify/${verify.item.id}/unlock`, humanHeaders, {
+        reason: "retry is allowed",
+      });
+      expect(unlocked.ok).toBe(true);
+      expect(unlocked.item.lockedAt).toBeNull();
+
+      const updated = await post(`/api/verify/${verify.item.id}`, agentHeaders, {
+        to: "đạt",
+        evidence: "test green",
+      });
+      expect(updated.ok).toBe(true);
+      expect(updated.item.state).toBe("đạt");
+
+      const emptyBrief = await post("/api/briefs", humanHeaders, {
+        projectId: project.project.id,
+        slug: "empty-contract",
+        task: "Empty journal",
+        why: "Verify human declareEmpty",
+      });
+      await post(`/api/briefs/${emptyBrief.brief.id}/approve`, humanHeaders, {});
+      const emptyRun = await post("/api/runs", humanHeaders, { briefId: emptyBrief.brief.id, cwd: dir });
+
+      const agentMcpWrap = await post("/api/tools/wrap_request", agentHeaders, {
+        runId: emptyRun.run.id,
+        declareEmpty: true,
+      });
+      expect(agentMcpWrap.ok).toBe(true);
+      expect(agentMcpWrap.result.ok).toBe(false);
+      expect(agentMcpWrap.result.code).toBe("journal_empty");
+      expect(agentMcpWrap.result.message.length).toBeGreaterThan(0);
+
+      const humanEmpty = await post(`/api/runs/${emptyRun.run.id}/wrap`, humanHeaders, { declareEmpty: true });
+      expect(humanEmpty.ok).toBe(true);
+      expect(humanEmpty.run.outcome).toBe("wrapped");
+    } finally {
+      started.server.stop(true);
+      started.db.close();
+      if (previous === undefined) delete process.env.RUNEMARK_DB;
+      else process.env.RUNEMARK_DB = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

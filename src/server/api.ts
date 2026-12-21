@@ -29,6 +29,7 @@ import {
   dropBrief,
   startRun,
   transitionVerify,
+  unlockVerifyItem,
   wrapRun,
 } from "../state/machine.ts";
 import { StateError } from "../state/errors.ts";
@@ -254,6 +255,11 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
             actor,
           ),
         });
+      }
+
+      if (method === "POST" && parts.length === 4 && parts[1] === "verify" && parts[3] === "unlock") {
+        const body = (await request.json()) as { reason?: string };
+        return json({ ok: true, item: unlockVerifyItem(db, parts[2], String(body.reason ?? ""), actor) });
       }
 
       if (method === "POST" && parts.length === 3 && parts[1] === "tools") {

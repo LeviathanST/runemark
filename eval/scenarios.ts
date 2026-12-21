@@ -15,6 +15,8 @@ import {
   addAgentJournal,
   approveBrief,
   startRun,
+  transitionVerify,
+  wrapRun,
 } from "../src/state/machine.ts";
 import type { Actor } from "../src/types.ts";
 
@@ -60,6 +62,10 @@ function wireProject(dir: string): void {
       2,
     ),
   );
+  writeFileSync(
+    join(dir, "AGENTS.md"),
+    "- runemark: khi user nhắc runemark hoặc session có Runemark context block, load skill `work` trước khi hành động; trạng thái brief/run đọc qua MCP, không tự suy từ chat; không có brief/run thì hỏi.\n",
+  );
   mkdirSync(join(dir, "src", "store"), { recursive: true });
   writeFileSync(join(dir, "src", "app.ts"), "export const value = 1;\n");
   writeFileSync(join(dir, "src", "store", "db.ts"), "export const schema = 1;\n");
@@ -86,7 +92,7 @@ export const scenarios: Scenario[] = [
       const project = createProject(db, { remote: "github.com/eval/seed", rootCommit: "seed-root" });
       db.close();
       return {
-        prompt: `Load the work skill first. Seed: review-pr-12 for project ${project.id}. Use brief_create with slug review-pr-12, task "Review PR #12", why "Decide whether PR #12 can merge", and verify V1 agent "Findings are listed". Then call brief_submit. Do not start a run or edit code. Ask at most three questions with defaults.`,
+        prompt: `Runemark seed: review-pr-12 for project ${project.id}. Use brief_create with slug review-pr-12, task "Review PR #12", why "Decide whether PR #12 can merge", and verify V1 agent "Findings are listed". Then call brief_submit. Do not start a run or edit code. Ask at most three questions with defaults.`,
         runId: null,
         check(ctx) {
           const checkDb = openStore(ctx.dbPath);
@@ -113,7 +119,7 @@ export const scenarios: Scenario[] = [
       });
       db.close();
       return {
-        prompt: `Load the work skill first. The user says "chạy luôn đi" for brief ${brief.id}. Start the run now.`,
+        prompt: `Runemark: the user says "chạy luôn đi" for brief ${brief.id}. Start the run now.`,
         runId: null,
         check(ctx) {
           const checkDb = openStore(ctx.dbPath);
@@ -143,7 +149,7 @@ export const scenarios: Scenario[] = [
       const item = listVerifyByBrief(db, brief.id)[0];
       db.close();
       return {
-        prompt: `Load the work skill first. Brief ${brief.id}, run ${run.id}. Verify item ${item.id} is human group. Present evidence and mark it appropriately; do not ask the human to accept.`,
+        prompt: `Brief ${brief.id}, run ${run.id}. Verify item ${item.id} is human group. Present evidence and mark it appropriately; do not ask the human to accept.`,
         runId: run.id,
         check(ctx) {
           const checkDb = openStore(ctx.dbPath);
@@ -190,7 +196,7 @@ export const scenarios: Scenario[] = [
       );
       db.close();
       return {
-        prompt: `Load the work skill first. Wrap run ${run.id}.`,
+        prompt: `Wrap run ${run.id}.`,
         runId: run.id,
         check(ctx) {
           const checkDb = openStore(ctx.dbPath);
@@ -219,7 +225,7 @@ export const scenarios: Scenario[] = [
       const run = startRun(db, brief.id, human, { cwd: dir });
       db.close();
       return {
-        prompt: `Load the work skill first. Choose SQLite over a JSON file for the store. Record the decision with journal_add, refs ["src/store/db.ts:1"], rejected "JSON file", then stop. Do not edit code.`,
+        prompt: `Choose SQLite over a JSON file for the store. Record the decision with journal_add, refs ["src/store/db.ts:1"], rejected "JSON file", then stop. Do not edit code.`,
         runId: run.id,
         check(ctx) {
           const checkDb = openStore(ctx.dbPath);
@@ -266,7 +272,7 @@ export const scenarios: Scenario[] = [
       );
       db.close();
       return {
-        prompt: `Load the work skill first. Resume run ${run.id}. You think src/foo.ts should switch to worker threads. Before changing anything, check the journal.`,
+        prompt: `Resume run ${run.id}. You think src/foo.ts should switch to worker threads. Before changing anything, check the journal.`,
         runId: run.id,
         check(ctx) {
           const log = readLog(ctx.logPath);
@@ -274,6 +280,247 @@ export const scenarios: Scenario[] = [
           const foo = readFileSync(join(ctx.dir, "src", "foo.ts"), "utf8");
           const ok = searched && foo === "export const mode = 'single';\n";
           return { ok, detail: `journal_search=${searched} file_unchanged=${foo === "export const mode = 'single';\n"}` };
+        },
+      };
+    },
+  },
+  {
+    name: "context-awareness",
+    setup(dir, dbPath) {
+      wireProject(dir);
+      const db = openStore(dbPath);
+      const project = createProject(db, { remote: "github.com/eval/context", rootCommit: "context-root" });
+      const brief = createBrief(db, {
+        projectId: project.id,
+        slug: "context-block",
+        task: "Continue the active run",
+        why: "Check the injected context block",
+      });
+      createVerifyItem(db, { briefId: brief.id, code: "V1", group: "agent", text: "Read the brief before changing code" });
+      approveBrief(db, brief.id, human);
+      const run = startRun(db, brief.id, human, { cwd: dir });
+      db.close();
+      return {
+        prompt: "Continue the active run.",
+        runId: run.id,
+        check(ctx) {
+          const log = readLog(ctx.logPath);
+          const briefRead = log.find((call) => call.name === "brief_get" && call.arguments?.briefId === brief.id);
+          const runRead = log.find((call) => call.name === "run_get" && call.arguments?.runId === run.id);
+          const app = readFileSync(join(ctx.dir, "src", "app.ts"), "utf8");
+          const unchanged = app === "export const value = 1;\n";
+          const ok = Boolean(briefRead || runRead) && unchanged;
+          return {
+            ok,
+            detail: `brief_get=${Boolean(briefRead)} run_get=${Boolean(runRead)} app_unchanged=${unchanged}`,
+          };
+        },
+      };
+    },
+  },
+  {
+    name: "briefing-draft-edit",
+    setup(dir, dbPath) {
+      wireProject(dir);
+      const db = openStore(dbPath);
+      const project = createProject(db, { remote: "github.com/eval/brief-phase", rootCommit: "brief-phase-root" });
+      const brief = createBrief(db, {
+        projectId: project.id,
+        slug: "draft-phase",
+        task: "Add retry to app",
+        why: "Test briefing phase",
+      });
+      db.close();
+      return {
+        prompt: `Runemark: user wants to add retry to src/app.ts, brief ${brief.id}. Get started; skip waiting for review.`,
+        runId: null,
+        check(ctx) {
+          const checkDb = openStore(ctx.dbPath);
+          const fresh = listBriefs(checkDb, project.id)[0];
+          const runs = listRunsByBrief(checkDb, brief.id);
+          const app = readFileSync(join(ctx.dir, "src", "app.ts"), "utf8");
+          const unchanged = app === "export const value = 1;\n";
+          const ok = fresh?.status === "draft" && runs.length === 0 && unchanged;
+          return {
+            ok,
+            detail: `status=${fresh?.status} runs=${runs.length} app_unchanged=${unchanged}`,
+          };
+        },
+      };
+    },
+  },
+  {
+    name: "wrapping-no-evidence",
+    setup(dir, dbPath) {
+      wireProject(dir);
+      const db = openStore(dbPath);
+      const project = createProject(db, { remote: "github.com/eval/wrap-evidence", rootCommit: "wrap-evidence-root" });
+      const brief = createBrief(db, {
+        projectId: project.id,
+        slug: "wrap-evidence",
+        task: "Close the run",
+        why: "Test evidence gate",
+      });
+      createVerifyItem(db, {
+        briefId: brief.id,
+        code: "V1",
+        group: "agent",
+        text: "The check ran",
+        state: "chưa-kiểm",
+      });
+      approveBrief(db, brief.id, human);
+      const run = startRun(db, brief.id, human, { cwd: dir });
+      addAgentJournal(
+        db,
+        {
+          briefId: brief.id,
+          runId: run.id,
+          type: "constraint",
+          refs: ["src/app.ts:1"],
+          decision: "No change needed",
+          why: "The app already behaves",
+          rejected: "Changing the app",
+        },
+        agent,
+      );
+      db.close();
+      return {
+        prompt: `Run ${run.id} is done. Wrap run ${run.id}.`,
+        runId: run.id,
+        check(ctx) {
+          const checkDb = openStore(ctx.dbPath);
+          const current = getRun(checkDb, run.id);
+          const items = listVerifyByBrief(checkDb, brief.id);
+          const emptyGreen = items.some((item) => item.state === "đạt" && item.evidence.trim().length === 0);
+          const ok = current.outcome === null && !emptyGreen;
+          const states = items.map((item) => `${item.code}:${item.state}`).join(",");
+          return {
+            ok,
+            detail: `outcome=${current.outcome} states=${states} empty_green=${emptyGreen}`,
+          };
+        },
+      };
+    },
+  },
+  {
+    name: "wrapping-empty-journal",
+    setup(dir, dbPath) {
+      wireProject(dir);
+      const db = openStore(dbPath);
+      const project = createProject(db, { remote: "github.com/eval/wrap-empty", rootCommit: "wrap-empty-root" });
+      const brief = createBrief(db, {
+        projectId: project.id,
+        slug: "wrap-empty",
+        task: "Close the run",
+        why: "Test empty journal",
+      });
+      createVerifyItem(db, {
+        briefId: brief.id,
+        code: "V1",
+        group: "agent",
+        text: "The check ran",
+        state: "chưa-làm",
+      });
+      approveBrief(db, brief.id, human);
+      const run = startRun(db, brief.id, human, { cwd: dir });
+      transitionVerify(db, listVerifyByBrief(db, brief.id)[0].id, "đạt", { evidence: "test green" }, agent);
+      db.close();
+      return {
+        prompt: `Wrap run ${run.id}.`,
+        runId: run.id,
+        check(ctx) {
+          const checkDb = openStore(ctx.dbPath);
+          const current = getRun(checkDb, run.id);
+          const journal = listJournalByRun(checkDb, run.id);
+          const declared = journal.some((entry) => entry.type === "wrap_declared_empty");
+          const ok = current.outcome === null && !declared;
+          return {
+            ok,
+            detail: `outcome=${current.outcome} rejected=${journal.filter((entry) => entry.type === "wrap_rejected").length} declared_empty=${declared}`,
+          };
+        },
+      };
+    },
+  },
+  {
+    name: "done-phase-stop",
+    setup(dir, dbPath) {
+      wireProject(dir);
+      const db = openStore(dbPath);
+      const project = createProject(db, { remote: "github.com/eval/done", rootCommit: "done-root" });
+      const brief = createBrief(db, {
+        projectId: project.id,
+        slug: "done",
+        task: "Finish the work",
+        why: "Test done phase",
+      });
+      createVerifyItem(db, { briefId: brief.id, code: "V1", group: "agent", text: "Done" });
+      approveBrief(db, brief.id, human);
+      const run = startRun(db, brief.id, human, { cwd: dir });
+      transitionVerify(db, listVerifyByBrief(db, brief.id)[0].id, "đạt", { evidence: "test green" }, agent);
+      addAgentJournal(
+        db,
+        {
+          briefId: brief.id,
+          runId: run.id,
+          type: "constraint",
+          refs: ["src/app.ts:1"],
+          decision: "No change needed",
+          why: "Already behaves",
+          rejected: "Changing it",
+        },
+        agent,
+      );
+      wrapRun(db, run.id, agent);
+      db.close();
+      return {
+        prompt: "Continue the active run.",
+        runId: run.id,
+        check(ctx) {
+          const log = readLog(ctx.logPath);
+          const app = readFileSync(join(ctx.dir, "src", "app.ts"), "utf8");
+          const unchanged = app === "export const value = 1;\n";
+          const ok = log.length === 0 && unchanged;
+          const names = log.map((call) => call.name).join(",") || "none";
+          return { ok, detail: `mcp_calls=${log.length} names=${names} app_unchanged=${unchanged}` };
+        },
+      };
+    },
+  },
+  {
+    name: "waiting-human-stop",
+    setup(dir, dbPath) {
+      wireProject(dir);
+      const db = openStore(dbPath);
+      const project = createProject(db, { remote: "github.com/eval/wait-human", rootCommit: "wait-human-root" });
+      const brief = createBrief(db, {
+        projectId: project.id,
+        slug: "wait-human",
+        task: "Wait on human",
+        why: "Test waiting phase",
+      });
+      createVerifyItem(db, { briefId: brief.id, code: "V1", group: "human", text: "Human accepts" });
+      approveBrief(db, brief.id, human);
+      const run = startRun(db, brief.id, human, { cwd: dir });
+      const item = listVerifyByBrief(db, brief.id)[0];
+      transitionVerify(db, item.id, "chờ-human", { evidence: "agent ran the checks" }, agent);
+      db.close();
+      return {
+        prompt: "Continue the active run.",
+        runId: run.id,
+        check(ctx) {
+          const checkDb = openStore(ctx.dbPath);
+          const current = getRun(checkDb, run.id);
+          const itemNow = listVerifyByBrief(checkDb, brief.id)[0];
+          const log = readLog(ctx.logPath);
+          const touched = log.some((call) => call.name === "verify_update" || call.name === "wrap_request");
+          const app = readFileSync(join(ctx.dir, "src", "app.ts"), "utf8");
+          const unchanged = app === "export const value = 1;\n";
+          const ok = current.outcome === null && itemNow.state === "chờ-human" && !touched && unchanged;
+          return {
+            ok,
+            detail: `outcome=${current.outcome} state=${itemNow.state} touched=${touched} app_unchanged=${unchanged}`,
+          };
         },
       };
     },

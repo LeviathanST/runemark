@@ -169,6 +169,7 @@ type VerifyRow = {
   state: VerifyState;
   evidence: string;
   reason: string;
+  locked_at: string | null;
   updated_at: string;
 };
 
@@ -182,6 +183,7 @@ function mapVerify(row: VerifyRow): VerifyItem {
     state: row.state,
     evidence: row.evidence,
     reason: row.reason,
+    lockedAt: row.locked_at,
     updatedAt: row.updated_at,
   };
 }
@@ -699,10 +701,10 @@ export function listVerifyByBrief(db: Database, briefId: string): VerifyItem[] {
 export function updateVerifyItem(
   db: Database,
   id: string,
-  patch: Partial<Pick<VerifyItem, "state" | "evidence" | "reason">>,
+  patch: Partial<Pick<VerifyItem, "state" | "evidence" | "reason" | "lockedAt">>,
 ): VerifyItem {
   const columns: string[] = [];
-  const values: string[] = [];
+  const values: (string | null)[] = [];
   if (patch.state !== undefined) {
     columns.push("state = ?");
     values.push(patch.state);
@@ -717,6 +719,10 @@ export function updateVerifyItem(
   if (patch.reason !== undefined) {
     columns.push("reason = ?");
     values.push(patch.reason);
+  }
+  if (patch.lockedAt !== undefined) {
+    columns.push("locked_at = ?");
+    values.push(patch.lockedAt);
   }
   if (columns.length) {
     columns.push("updated_at = ?");

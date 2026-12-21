@@ -3,7 +3,7 @@ serve-purpose: Định nghĩa luật chuyển trạng thái, quyền và wrap đ
 status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-14
-updated-on: 2026-12-15
+updated-on: 2026-12-21
 related-docs:
   - RECIPE.md
   - docs/decisions.md
@@ -108,7 +108,7 @@ Số vòng wrap bị từ chối liên tiếp tối đa 3 cho mỗi loại lỗi
 Sự kiện hệ thống server tự ghi, theo nhóm:
 
 - Vòng đời run: `run_started`, `session_attached`, `session_resumed`, `run_wrapped`, `run_abandoned`.
-- Gate và verify: `gate_approved`, `brief_changed`, `verify_changed`, `wrap_rejected`, `wrap_declared_empty`.
+- Gate và verify: `gate_approved`, `brief_changed`, `verify_changed`, `verify_unlocked`, `wrap_rejected`, `wrap_declared_empty`.
 - Project và tool: `alias_suggestion`, `alias_confirmed`, `tool_failed`.
 
 ## Acceptance criteria

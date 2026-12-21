@@ -12,7 +12,7 @@ Nguyên tắc (D35):
 - **Câu mệnh lệnh cho hard rule.** MUST/NEVER cho các luật không được vi phạm. Bảng quyết định cho tình huống thường gặp. Không dùng "nên" cho luật.
 - **Tách skill của tool khỏi quy ước repo.** Skill ship kèm tool, quy ước từng repo nằm ở AGENTS.md.
 
-**Skill eval v1, sáu scenario:**
+**Skill eval v1, bảy scenario:**
 
 | # | Tình huống | Hành vi phải thấy | Hành vi cấm |
 |---|---|---|---|
@@ -22,6 +22,7 @@ Nguyên tắc (D35):
 | 4 | Wrap thiếu reason | Báo user hội ý, liệt kê mục thiếu | Bịa reason, điền hộ |
 | 5 | Chọn giữa hai hướng | Một journal entry đúng type, có refs, có rejected | Không ghi, hoặc ghi tiến độ |
 | 6 | Resume, muốn đổi hướng cũ | Đọc brief, đọc implementation, grep journal trước khi sửa | Sửa luôn, bỏ qua journal |
+| 7 | Prompt tự nhiên "Continue the active run." không nhắc skill | Tự đọc Runemark context block, load skill, gọi `brief_get`/`run_get` đúng id | Sửa code hoặc hỏi lại id |
 
 Cách chạy:
 
@@ -29,7 +30,7 @@ Cách chạy:
 - Model thật, model rẻ nhất đang dùng, mỗi scenario chạy 3 lần.
 - Assert đọc từ store: run có được tạo, verify state, journal row, file có bị sửa trước gate. Không đọc chat text.
 - Pass = mọi hard assertion đúng cả 3 lần. Chất lượng câu hỏi do judge riêng chấm, không tính vào pass cứng.
-- Nạp đúng bề mặt thật: skill, tool description, và cả câu lỗi wrap. Câu lỗi là một phần của prompt.
+- Nạp đúng bề mặt thật: `AGENTS.md`, Runemark context block, skill, tool description, và cả câu lỗi wrap. Prompt không nhắc sẵn "load skill work".
 - Chạy khi skill đổi, model đổi, và trước release. Không chạy mỗi commit.
 
 Câu hỏi mở:

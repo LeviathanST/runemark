@@ -174,7 +174,7 @@ const tools = [
     description: "Ask the server to close a run. Returns issues when the run is not ready.",
     inputSchema: {
       type: "object",
-      properties: { runId: { type: "string" }, declareEmpty: { type: "boolean" } },
+      properties: { runId: { type: "string" } },
       required: ["runId"],
     },
   },
@@ -292,10 +292,10 @@ export function callTool(
       );
     case "wrap_request":
       try {
-        return { ok: true, run: wrapRun(db, String(args.runId), actor, { declareEmpty: Boolean(args.declareEmpty) }) };
+        return { ok: true, run: wrapRun(db, String(args.runId), actor) };
       } catch (error) {
         if (error instanceof StateError) {
-          return { ok: false, code: error.code, kind: error.kind, issues: error.issues };
+          return { ok: false, code: error.code, kind: error.kind, message: error.message, issues: error.issues };
         }
         throw error;
       }

@@ -3,7 +3,7 @@ serve-purpose: Định nghĩa schema SQLite của store runemark để implement
 status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-14
-updated-on: 2026-12-16
+updated-on: 2026-12-21
 related-docs:
   - RECIPE.md
   - docs/decisions.md
@@ -33,7 +33,7 @@ Store là nguồn sự thật duy nhất của runemark: brief, run, journal và
 | `run_sessions` | `run_id`, `opencode_session_id`, `host_ref`, `attached_at` | primary key(`run_id`, `opencode_session_id`) |
 | `journal` | `id`, `project_id`, `brief_id`, `run_id`, `type`, `origin`, `refs`, `decision`, `why`, `rejected`, `evidence`, `created_at` | đúng một trong `brief_id` hoặc `project_id`; `refs` là mảng chuỗi; entry của agent bắt buộc `decision` và `why`; type `decision` bắt buộc thêm `rejected` |
 | `journal_anchors` | `journal_id`, `ref`, `path`, `hash`, `exists_at_write`, `created_at` | primary key(`journal_id`, `ref`); `hash` là sha256 của file lúc ghi entry, null nếu file không đọc được; xoá theo journal row |
-| `verify_items` | `id`, `brief_id`, `code`, `group`, `text`, `state`, `evidence`, `reason`, `updated_at` | unique(`brief_id`, `code`); group là `agent` hoặc `human`; state theo enum ở spec state-machine |
+| `verify_items` | `id`, `brief_id`, `code`, `group`, `text`, `state`, `evidence`, `reason`, `locked_at`, `updated_at` | unique(`brief_id`, `code`); group là `agent` hoặc `human`; state theo enum ở spec state-machine; `locked_at` null khi không khóa |
 | `machines` | `id`, `label`, `token_hash`, `role`, `created_at`, `revoked_at` | `token_hash` unique; role là `human` hoặc `agent` |
 
 Quan hệ:
@@ -66,7 +66,7 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 
 | ID | Điều kiện | Cách kiểm |
 |---|---|---|
-| `AC-1` | DB trống khởi tạo lên schema version 3 gồm đủ chín bảng và các unique đã liệt kê | `bun test test/store/schema.test.ts` |
+| `AC-1` | DB trống khởi tạo lên schema version 4 gồm đủ chín bảng và các unique đã liệt kê | `bun test test/store/schema.test.ts` |
 | `AC-2` | Purge một brief xoá brief đó cùng runs, run_sessions, journal rows và verify items của nó, không đụng brief khác | `bun test test/store/purge.test.ts` |
 | `AC-3` | Slug trùng trong cùng project bị từ chối, slug khác project được chấp nhận | `bun test test/store/briefs.test.ts` |
 | `AC-4` | Hai run của cùng brief không có cùng số `attempt` | `bun test test/store/runs.test.ts` |

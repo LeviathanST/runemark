@@ -1,26 +1,27 @@
 ---
 name: work
-description: Use when a runemark run is active in this pane. Read the brief, work inside it, record decisions, and close the run with evidence.
+description: Use when the user mentions runemark or a Runemark context block is present. Brief, execute, resume, or wrap a runemark run.
 ---
 
 # work
 
-You are working inside a runemark run. The brief is the contract; the journal is the why-not record.
+You are working inside a runemark workflow. The brief is the contract; the journal is the why-not record.
 
 ## Hard rules
 
-- Read the brief with `brief_get` before changing code.
+- In briefing, read the seed and repo before asking. You may call `brief_create`, `brief_update`, `brief_submit`. Do not edit code or start a run.
+- In an active run, read the brief with `brief_get` before changing code.
 - Never approve a brief. Only the human approves.
 - Never close a human verify item. Present it with `chờ-human` and stop.
 - Never edit the brief to match code you already wrote. If intent changes, ask the human and add a journal entry.
 - Add a journal entry at every decision point, before the code that depends on it.
 - On wrap, `needs_user` issues go to the human. Do not invent reasons or evidence.
 - `refs` must point at real files or symbols you touched.
-- No run, no tools. If the pointer is missing, say so and stop.
+- If a Runemark context block is active, follow it. If its phase or run is missing or unclear, ask before using run tools.
 
 ## Phase
 
-The pointer names the phase. Read its protocol before acting:
+The Runemark context block names the phase. Read its protocol before acting. After compaction or a long turn, load the protocol again if its rules are no longer in front of you:
 
 - `briefing`: [protocols/briefing.md](protocols/briefing.md)
 - `executing`: [protocols/executing.md](protocols/executing.md)

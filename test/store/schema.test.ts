@@ -2,10 +2,10 @@ import { describe, expect, it } from "bun:test";
 import { openStore } from "../../src/store/db.ts";
 
 describe("store schema", () => {
-  it("AC-1 creates schema version 3 with all tables", () => {
+  it("AC-1 creates schema version 4 with all tables", () => {
     const db = openStore();
     const version = db.query("PRAGMA user_version").get() as { user_version: number };
-    expect(version.user_version).toBe(3);
+    expect(version.user_version).toBe(4);
 
     const tables = db
       .query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -25,5 +25,9 @@ describe("store schema", () => {
     ]) {
       expect(names).toContain(table);
     }
+    const verifyColumns = db
+      .query("PRAGMA table_info(verify_items)")
+      .all() as { name: string }[];
+    expect(verifyColumns.map((column) => column.name)).toContain("locked_at");
   });
 });

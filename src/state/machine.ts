@@ -248,6 +248,9 @@ export function transitionVerify(
 ): VerifyItem {
   const item = getVerifyItem(db, itemId);
   if (!item) throw new StateError("verify_not_found", "needs_user", `verify item ${itemId} not found`);
+  if (item.lockedAt) {
+    throw new StateError("verify_locked", "needs_user", `Verify item ${item.code} is locked; ask the human to unlock it`, item.id);
+  }
 
   const run = getActiveRun(db, item.briefId);
   if (!run) throw new StateError(RUN_CLOSED, "needs_user", "No open run for this verify item");
@@ -272,6 +275,9 @@ export function transitionVerify(
   if (to === "chưa-đạt" && !payload.evidence?.trim()) {
     throw new StateError("evidence_required", "needs_user", "chưa-đạt requires the failing output");
   }
+  if (to === "đạt" && !payload.evidence?.trim()) {
+    throw new StateError("evidence_required", "self_fixable", "đạt requires evidence", item.id);
+  }
 
   const updated = updateVerifyItem(db, itemId, {
     state: to,
@@ -295,11 +301,31 @@ export function wrapRun(
   actor: Actor,
   options: { declareEmpty?: boolean } = {},
 ): Run {
+  if (options.declareEmpty && actor.kind !== "human") {
+    throw new StateError(HUMAN_ONLY, "needs_user", "Only the human can declare an empty run");
+  }
   const run = requireOpenRun(db, runId);
+  const agentJournalCount = countAgentJournal(db, runId);
+  if (options.declareEmpty && agentJournalCount > 0) {
+    throw new StateError(
+      "journal_not_empty",
+      "needs_user",
+      "declareEmpty is only allowed when the run has no agent journal entry",
+    );
+  }
   const items = listVerifyByBrief(db, run.briefId);
   const issues: Issue[] = [];
 
   for (const item of items) {
+    if (item.lockedAt) {
+      issues.push({
+        code: "verify_locked",
+        kind: "needs_user",
+        message: `${item.code} is locked until the human unlocks it`,
+        itemId: item.id,
+      });
+      continue;
+    }
     if (item.state === "chưa-làm") {
       issues.push({
         code: "verify_unfinished",
@@ -317,6 +343,14 @@ export function wrapRun(
         itemId: item.id,
       });
       continue;
+    }
+    if (item.state === "đạt" && !item.evidence.trim()) {
+      issues.push({
+        code: "verify_evidence_missing",
+        kind: "self_fixable",
+        message: `${item.code} is đạt without evidence`,
+        itemId: item.id,
+      });
     }
     if ((item.state === "chưa-đạt" || item.state === "chưa-kiểm") && !item.reason.trim()) {
       issues.push({
@@ -338,7 +372,7 @@ export function wrapRun(
     }
   }
 
-  if (countAgentJournal(db, runId) === 0 && !options.declareEmpty) {
+  if (agentJournalCount === 0 && !options.declareEmpty) {
     issues.push({
       code: "journal_empty",
       kind: "needs_user",
@@ -347,6 +381,14 @@ export function wrapRun(
   }
 
   if (issues.length) {
+    const locked = new Set<string>();
+    for (const issue of issues) {
+      if (issue.kind !== "needs_user" || !issue.itemId || locked.has(issue.itemId)) continue;
+      const item = items.find((entry) => entry.id === issue.itemId);
+      if (!item || item.lockedAt) continue;
+      updateVerifyItem(db, issue.itemId, { lockedAt: now() });
+      locked.add(issue.itemId);
+    }
     addJournal(db, {
       briefId: run.briefId,
       runId,
@@ -377,6 +419,34 @@ export function wrapRun(
   });
   addJournal(db, { briefId: run.briefId, runId, type: "run_wrapped", origin: actor.kind });
   return wrapped;
+}
+
+export function unlockVerifyItem(
+  db: Database,
+  itemId: string,
+  reason: string,
+  actor: Actor,
+): VerifyItem {
+  requireHuman(actor);
+  if (!reason.trim()) {
+    throw new StateError(REASON_REQUIRED, "needs_user", "Unlocking a verify item requires a reason");
+  }
+  const item = getVerifyItem(db, itemId);
+  if (!item) throw new StateError("verify_not_found", "needs_user", `verify item ${itemId} not found`);
+  if (!item.lockedAt) {
+    throw new StateError("verify_not_locked", "needs_user", `verify item ${itemId} is not locked`, item.id);
+  }
+  const updated = updateVerifyItem(db, itemId, { lockedAt: null });
+  const active = getActiveRun(db, item.briefId);
+  addJournal(db, {
+    briefId: item.briefId,
+    runId: active?.id ?? null,
+    type: "verify_unlocked",
+    origin: "human",
+    decision: reason,
+    evidence: JSON.stringify({ itemId }),
+  });
+  return updated;
 }
 
 export function abandonRun(db: Database, runId: string, reason: string, actor: Actor): Run {
