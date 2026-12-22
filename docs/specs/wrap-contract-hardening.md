@@ -3,13 +3,14 @@ serve-purpose: Chốt evidence cho đạt, issue kind của wrap, declareEmpty h
 status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-21
-updated-on: 2026-12-21
+updated-on: 2026-12-22
 related-docs:
   - docs/principles.md
   - docs/decisions.md
   - docs/architecture.md
   - docs/specs/store-schema.md
   - docs/specs/state-machine.md
+  - docs/features/panel.md
   - docs/research/harness-and-awareness.md
 ---
 
@@ -57,7 +58,7 @@ Chốt contract server sau khi trace model free lộ các đường bypass: agen
 ## Hợp đồng API / interface
 
 - Internal: `transitionVerify(db, itemId, to, payload, actor)`, `wrapRun(db, runId, actor, options)`, `unlockVerifyItem(db, itemId, reason, actor)`.
-- HTTP human: giữ `POST /api/verify/:id`; thêm `POST /api/verify/:id/unlock` với body `{ reason }`; `POST /api/runs/:id/wrap` với `{ declareEmpty }` chỉ chấp nhận `declareEmpty=true` từ token human.
+- HTTP human: giữ `POST /api/verify/:id`; thêm `POST /api/verify/:id/unlock` với body `{ reason }`; `POST /api/runs/:id/wrap` với `{ declareEmpty }` chỉ chấp nhận `declareEmpty=true` từ token human. Panel v1 có nút `Mở khóa` kèm reason, gọi route unlock; xem [features/panel.md](../features/panel.md).
 - MCP agent: `verify_update` giữ input hiện tại; `wrap_request` chỉ còn `{ runId }`, không có `declareEmpty`; handler không truyền `declareEmpty` vào `wrapRun`.
 - Mọi lỗi trả `code`, `kind`, `message`, `issues` nếu có; actor sai trả `needs_user`.
 
@@ -66,7 +67,7 @@ Chốt contract server sau khi trace model free lộ các đường bypass: agen
 | ID | Điều kiện | Cách kiểm |
 | --- | --- | --- |
 | `AC-1` | `verify_update` chuyển sang `đạt` với evidence rỗng bị từ chối, state và evidence không đổi | `bun test test/state/wrap-contract.test.ts` |
-| `AC-2` | `verify_update` chuyển sang `đạt` có evidence khác rỗng thành công ở cả hai nhóm | `bun test test/state/wrap-contract.test.ts` |
+| `AC-2` | `verify_update` chuyển sang `đạt` có evidence khác rỗng thành công ở nhóm agent; ở nhóm human cần thêm reason khác rỗng | `bun test test/state/wrap-contract.test.ts` và `bun test test/state/panel-edit.test.ts` |
 | `AC-3` | `wrapRun` trả `self_fixable` cho `verify_evidence_missing` và `needs_user` cho sáu code còn lại trong UC-2 | `bun test test/state/wrap-contract.test.ts` |
 | `AC-4` | Wrap bị từ chối bởi issue `needs_user` có `itemId` đặt `locked_at`; issue `self_fixable` không đặt | `bun test test/state/wrap-contract.test.ts` |
 | `AC-5` | Agent gọi `verify_update` trên item đang khóa bị từ chối `verify_locked`, không đổi dữ liệu | `bun test test/state/wrap-contract.test.ts` |
@@ -79,4 +80,3 @@ Chốt contract server sau khi trace model free lộ các đường bypass: agen
 ## Câu hỏi mở
 
 - Có cần chặn thêm việc agent thêm journal entry sau khi nhận `journal_empty` không? Spec này chưa chốt vì `journal_empty` không gắn `itemId`.
-- Có cần hiển thị nút unlock trong panel v1 hay chỉ route HTTP human dùng trước?

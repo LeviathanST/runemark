@@ -46,6 +46,13 @@ Quan hệ:
 
 Ownership ghi: server là writer duy nhất. Panel và MCP bridge đều ghi qua server, không ghi trực tiếp vào DB.
 
+Giới hạn dữ liệu:
+
+- Id của các row sinh bằng UUID v4 qua `randomUUID()`.
+- `journal.evidence` và `verify_items.evidence` tối đa 8192 ký tự.
+- `journal.refs` tối đa 20 phần tử; mỗi ref tối đa 500 ký tự.
+- `brief_snapshot` và `verify_states` lưu trong cột JSON; `verify_states` null cho tới khi wrap.
+
 ## Luồng chính
 
 Không có luồng người dùng ở spec này. Store chỉ được đụng qua module nội bộ của server.
@@ -80,7 +87,4 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 
 ## Câu hỏi mở
 
-- Format id: ULID hay UUID. Đề xuất ULID vì sắp xếp theo thời gian.
-- Trần độ dài cho `evidence` và mỗi phần tử của `refs`.
-- `brief_snapshot` và `verify_states` lưu JSON cột hay bảng con. Đề xuất JSON cột vì chỉ đọc một lần lúc wrap review.
 - Backup DB: tần suất, nơi lưu, và khôi phục khi migration lỗi. Chưa quyết ở spec này.

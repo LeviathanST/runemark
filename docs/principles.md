@@ -1,3 +1,9 @@
+---
+serve-purpose: Các nguyên tắc chi phối thiết kế và hành vi của runemark
+status: implemented
+updated-on: 2026-12-22
+---
+
 # Nguyên tắc của runemark
 
 Các nguyên tắc dưới đây chi phối thiết kế và hành vi của app. Quyết định cụ thể nằm ở [decisions.md](decisions.md); chi tiết hệ thống nằm ở [architecture.md](architecture.md).
