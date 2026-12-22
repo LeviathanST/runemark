@@ -29,7 +29,7 @@ describe("wrap", () => {
 
     transitionVerify(db, agentItem.id, "đạt", { evidence: "test green" }, agent);
     transitionVerify(db, humanItem.id, "chờ-human", { evidence: "agent evidence" }, agent);
-    transitionVerify(db, humanItem.id, "đạt", { evidence: "human confirms" }, human);
+    transitionVerify(db, humanItem.id, "đạt", { evidence: "human confirms", reason: "human checked" }, human);
 
     expect(() => wrapRun(db, run.id, agent)).toThrow("No agent journal entry");
 

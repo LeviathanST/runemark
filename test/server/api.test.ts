@@ -47,19 +47,24 @@ describe("http api", () => {
         })
       ).json()) as { brief: { id: string } };
 
+      const verify = (await (
+        await fetch(`${started.url}/api/briefs/${brief.brief.id}/verify`, {
+          method: "POST",
+          headers: human,
+          body: JSON.stringify({
+            code: "V1",
+            group: "human",
+            text: "Human accepts",
+            reason: "initial verify item",
+          }),
+        })
+      ).json()) as { item: { id: string } };
+
       await fetch(`${started.url}/api/briefs/${brief.brief.id}/approve`, {
         method: "POST",
         headers: human,
         body: "{}",
       });
-
-      const verify = (await (
-        await fetch(`${started.url}/api/briefs/${brief.brief.id}/verify`, {
-          method: "POST",
-          headers: human,
-          body: JSON.stringify({ code: "V1", group: "human", text: "Human accepts" }),
-        })
-      ).json()) as { item: { id: string } };
 
       const run = (await (
         await fetch(`${started.url}/api/runs`, {
@@ -99,7 +104,7 @@ describe("http api", () => {
       const verifyUpdate = await fetch(`${started.url}/api/verify/${verify.item.id}`, {
         method: "POST",
         headers: human,
-        body: JSON.stringify({ to: "đạt", evidence: "Human checked" }),
+        body: JSON.stringify({ to: "đạt", evidence: "Human checked", reason: "human reviewed" }),
       });
       expect((await verifyUpdate.json()).ok).toBe(true);
 
@@ -118,6 +123,215 @@ describe("http api", () => {
         body: "{}",
       });
       expect((await list.json()).ok).toBe(true);
+    } finally {
+      started.server.stop(true);
+      started.db.close();
+      if (previous === undefined) delete process.env.RUNEMARK_DB;
+      else process.env.RUNEMARK_DB = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("AC-9 keeps declareEmpty human-only and exposes human unlock", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runemark-api-contract-"));
+    const dbPath = join(dir, "runemark.db");
+    const tokenPath = join(dir, "human.token");
+    const previous = process.env.RUNEMARK_DB;
+    process.env.RUNEMARK_DB = dbPath;
+    const started = startServer({ port: 0, tokenPath });
+    const humanToken = readHumanToken(tokenPath)!;
+    const humanHeaders = { authorization: `Bearer ${humanToken}`, "content-type": "application/json" };
+
+    const post = async (path: string, headers: Record<string, string>, body: unknown) =>
+      (await (
+        await fetch(`${started.url}${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).json()) as Record<string, any>;
+
+    try {
+      const project = await post("/api/projects", humanHeaders, {
+        remote: "github.com/test/contract",
+        rootCommit: "contract-root",
+      });
+      const brief = await post("/api/briefs", humanHeaders, {
+        projectId: project.project.id,
+        slug: "contract",
+        task: "Contract test",
+        why: "Verify lock",
+      });
+      const verify = await post(`/api/briefs/${brief.brief.id}/verify`, humanHeaders, {
+        code: "V1",
+        group: "agent",
+        text: "Agent check",
+        reason: "contract check",
+      });
+      await post(`/api/briefs/${brief.brief.id}/approve`, humanHeaders, {});
+      const run = await post("/api/runs", humanHeaders, { briefId: brief.brief.id, cwd: dir });
+      const machine = await post("/api/machines", humanHeaders, { label: "contract-agent" });
+      const agentHeaders = { authorization: `Bearer ${machine.token}`, "content-type": "application/json" };
+
+      const badDeclare = await post(`/api/runs/${run.run.id}/wrap`, agentHeaders, { declareEmpty: true });
+      expect(badDeclare.ok).toBe(false);
+      expect(badDeclare.code).toBe("human_only");
+
+      const rejectedWrap = await post(`/api/runs/${run.run.id}/wrap`, agentHeaders, { declareEmpty: false });
+      expect(rejectedWrap.ok).toBe(false);
+      expect(rejectedWrap.issues.some((issue: any) => issue.code === "verify_unfinished")).toBe(true);
+
+      const lockedUpdate = await post(`/api/verify/${verify.item.id}`, agentHeaders, {
+        to: "đạt",
+        evidence: "test green",
+      });
+      expect(lockedUpdate.ok).toBe(false);
+      expect(lockedUpdate.code).toBe("verify_locked");
+
+      const agentUnlock = await post(`/api/verify/${verify.item.id}/unlock`, agentHeaders, {
+        reason: "let me retry",
+      });
+      expect(agentUnlock.ok).toBe(false);
+      expect(agentUnlock.code).toBe("human_only");
+
+      const unlocked = await post(`/api/verify/${verify.item.id}/unlock`, humanHeaders, {
+        reason: "retry is allowed",
+      });
+      expect(unlocked.ok).toBe(true);
+      expect(unlocked.item.lockedAt).toBeNull();
+
+      const updated = await post(`/api/verify/${verify.item.id}`, agentHeaders, {
+        to: "đạt",
+        evidence: "test green",
+      });
+      expect(updated.ok).toBe(true);
+      expect(updated.item.state).toBe("đạt");
+
+      const emptyBrief = await post("/api/briefs", humanHeaders, {
+        projectId: project.project.id,
+        slug: "empty-contract",
+        task: "Empty journal",
+        why: "Verify human declareEmpty",
+      });
+      await post(`/api/briefs/${emptyBrief.brief.id}/approve`, humanHeaders, {});
+      const emptyRun = await post("/api/runs", humanHeaders, { briefId: emptyBrief.brief.id, cwd: dir });
+
+      const agentMcpWrap = await post("/api/tools/wrap_request", agentHeaders, {
+        runId: emptyRun.run.id,
+        declareEmpty: true,
+      });
+      expect(agentMcpWrap.ok).toBe(true);
+      expect(agentMcpWrap.result.ok).toBe(false);
+      expect(agentMcpWrap.result.code).toBe("journal_empty");
+      expect(agentMcpWrap.result.message.length).toBeGreaterThan(0);
+
+      const humanEmpty = await post(`/api/runs/${emptyRun.run.id}/wrap`, humanHeaders, { declareEmpty: true });
+      expect(humanEmpty.ok).toBe(true);
+      expect(humanEmpty.run.outcome).toBe("wrapped");
+    } finally {
+      started.server.stop(true);
+      started.db.close();
+      if (previous === undefined) delete process.env.RUNEMARK_DB;
+      else process.env.RUNEMARK_DB = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("AC-2 and AC-5 expose project names and require reasons on panel edit routes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runemark-api-panel-"));
+    const dbPath = join(dir, "runemark.db");
+    const tokenPath = join(dir, "human.token");
+    const previous = process.env.RUNEMARK_DB;
+    process.env.RUNEMARK_DB = dbPath;
+    const started = startServer({ port: 0, tokenPath });
+    const humanToken = readHumanToken(tokenPath)!;
+    const humanHeaders = { authorization: `Bearer ${humanToken}`, "content-type": "application/json" };
+
+    const post = async (path: string, headers: Record<string, string>, body: unknown) =>
+      (await (
+        await fetch(`${started.url}${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).json()) as Record<string, any>;
+
+    try {
+      const derived = await post("/api/projects", humanHeaders, { remote: "github.com/test/named" });
+      expect(derived.project.name).toBe("named");
+      const explicit = await post("/api/projects", humanHeaders, {
+        remote: "local:/tmp/opencode/demo",
+        name: "Demo",
+      });
+      expect(explicit.project.name).toBe("Demo");
+      const projects = (await (
+        await fetch(`${started.url}/api/projects`, { headers: humanHeaders })
+      ).json()) as { projects: { name: string }[] };
+      expect(projects.projects.map((project) => project.name)).toContain("named");
+      expect(projects.projects.map((project) => project.name)).toContain("Demo");
+
+      const brief = await post("/api/briefs", humanHeaders, {
+        projectId: derived.project.id,
+        slug: "panel-api",
+        task: "Panel API",
+        why: "Check edit routes",
+      });
+      const briefEditMissing = await post(`/api/briefs/${brief.brief.id}/edit`, humanHeaders, {
+        task: "changed",
+      });
+      expect(briefEditMissing.ok).toBe(false);
+      expect(briefEditMissing.code).toBe("reason_required");
+      const briefEdit = await post(`/api/briefs/${brief.brief.id}/edit`, humanHeaders, {
+        task: "changed",
+        reason: "clarify brief",
+      });
+      expect(briefEdit.ok).toBe(true);
+      expect(briefEdit.brief.task).toBe("changed");
+
+      const addMissing = await post(`/api/briefs/${brief.brief.id}/verify`, humanHeaders, {
+        code: "V1",
+        group: "agent",
+        text: "check",
+      });
+      expect(addMissing.ok).toBe(false);
+      expect(addMissing.code).toBe("reason_required");
+      const added = await post(`/api/briefs/${brief.brief.id}/verify`, humanHeaders, {
+        code: "V1",
+        group: "agent",
+        text: "check",
+        reason: "add check",
+      });
+      expect(added.ok).toBe(true);
+
+      const machine = await post("/api/machines", humanHeaders, { label: "panel-agent" });
+      const agentHeaders = { authorization: `Bearer ${machine.token}`, "content-type": "application/json" };
+      const agentEdit = await post(`/api/verify/${added.item.id}/edit`, agentHeaders, {
+        text: "changed",
+        reason: "agent cannot",
+      });
+      expect(agentEdit.ok).toBe(false);
+      expect(agentEdit.code).toBe("human_only");
+
+      const editMissing = await post(`/api/verify/${added.item.id}/edit`, humanHeaders, {
+        text: "changed",
+      });
+      expect(editMissing.ok).toBe(false);
+      expect(editMissing.code).toBe("reason_required");
+      const editDefinition = await post(`/api/verify/${added.item.id}/edit`, humanHeaders, {
+        text: "changed",
+        reason: "clarify verify",
+      });
+      expect(editDefinition.ok).toBe(true);
+      expect(editDefinition.item.text).toBe("changed");
+
+      const deleted = (await (
+        await fetch(`${started.url}/api/verify/${added.item.id}`, {
+          method: "DELETE",
+          headers: humanHeaders,
+          body: JSON.stringify({ reason: "remove verify" }),
+        })
+      ).json()) as Record<string, any>;
+      expect(deleted.ok).toBe(true);
     } finally {
       started.server.stop(true);
       started.db.close();

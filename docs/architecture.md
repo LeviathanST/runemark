@@ -126,20 +126,23 @@ Phần người dùng (D27):
 
 ### B2. System story
 
-Khi một lượt xảy ra trong run đã bind, plugin trong pane chèn một pointer ngắn vào instruction entry của session. Pointer gồm:
+Global `AGENTS.md` có một dòng trigger runemark: khi user nhắc runemark hoặc session có Runemark context block, agent load skill `work` trước khi hành động.
 
-- Brief slug.
-- Run id và attempt.
-- Các mục verify còn mở.
+Khi một lượt xảy ra trong run đã bind, plugin opencode chèn một Runemark context block vào instructions trước mỗi model call qua context hook. Block gồm:
+
+- Phase: `executing`, `waiting-human`, `wrapping`, `done`.
+- Brief slug, briefId, run attempt, runId.
+- Các mục verify còn mở hoặc trạng thái final.
 - Cảnh báo nếu brief hiện tại lệch snapshot lúc gate.
+- Skill và protocol cần đọc, cùng next action.
 
-Không chèn toàn bộ brief; agent đọc brief từ store qua MCP.
+Không chèn toàn bộ brief; agent đọc brief từ store qua MCP. Context block nằm ở tầng instructions nên không bị compaction cắt; prompt hook chỉ attach session một lần và dọn instruction entry cũ.
 
 Cảnh báo lệch snapshot ghi rõ thay đổi nào, ví dụ `+V3, task edited`, và nhắc: nếu thay đổi vật chất thì hội ý human rồi ghi decision, không tự đi theo brief đã đổi.
 
 Journal không được chèn mặc định. Chỉ chèn entry khi agent chạm file có refs, và đó là tầng sau theo D33.
 
-Ngoài host được hỗ trợ hoặc không có run đã bind, plugin không chèn gì và MCP từ chối mọi tool. Đây là phạm vi hiện tại; thêm host khác chỉ đổi adapter, không đổi logic gate.
+Ngoài run đã bind, plugin không chèn block; agent briefing dựa vào dòng trigger trong `AGENTS.md` và seed user nhắc runemark. Session-run binding ở MCP chưa được enforce trong code hiện tại.
 
 Phía agent, hard rule nằm trong tool description và câu lỗi; skill đọc theo phase.
 

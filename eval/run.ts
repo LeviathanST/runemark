@@ -10,6 +10,7 @@ const repoRoot = resolve(import.meta.dir, "..");
 const filter = process.argv[2];
 const runs = Number(process.env.RUNEMARK_EVAL_RUNS ?? 3);
 const model = process.env.RUNEMARK_EVAL_MODEL;
+const traceDir = process.env.RUNEMARK_EVAL_TRACE_DIR;
 const selected = filter ? scenarios.filter((item) => item.name === filter) : scenarios;
 
 if (!selected.length) {
@@ -48,23 +49,40 @@ async function runOnce(scenario: Scenario, index: number): Promise<void> {
     args.push(setup.prompt);
 
     let error: string | undefined;
+    let stdoutText = "";
+    let stderrText = "";
     try {
       const proc = Bun.spawn(["opencode", ...args], {
         cwd: dir,
         env,
-        stdout: "ignore",
+        stdout: "pipe",
         stderr: "pipe",
       });
+      const stdoutPromise = new Response(proc.stdout).text();
+      const stderrPromise = new Response(proc.stderr).text();
       const timeout = new Promise<"timeout">((resolveTimeout) => {
         setTimeout(() => resolveTimeout("timeout"), 180_000);
       });
       const outcome = await Promise.race([proc.exited.then((code) => ({ code })), timeout]);
       if (outcome === "timeout") {
         proc.kill();
+        await proc.exited;
         error = "timeout after 180s";
       } else if (outcome.code !== 0) {
-        const stderr = await new Response(proc.stderr).text();
-        error = `exit ${outcome.code}: ${stderr.slice(0, 300)}`;
+        error = `exit ${outcome.code}`;
+      }
+      stdoutText = await stdoutPromise;
+      stderrText = await stderrPromise;
+      if (outcome !== "timeout" && outcome.code !== 0) {
+        error = `exit ${outcome.code}: stderr=${stderrText.slice(0, 300)} stdout=${stdoutText.slice(-300)}`;
+      }
+      if (traceDir) {
+        mkdirSync(traceDir, { recursive: true });
+        const safeModel = (model ?? "default").replace(/[^a-zA-Z0-9._-]/g, "_");
+        writeFileSync(
+          join(traceDir, `${safeModel}--${scenario.name}--${index}.json`),
+          JSON.stringify({ stdout: stdoutText, stderr: stderrText, error }, null, 2) + "\n",
+        );
       }
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);

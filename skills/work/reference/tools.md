@@ -13,6 +13,6 @@
 | `journal_add` | Append a decision record | `briefId`, `runId`, `type`, `refs`, `decision`, `why` |
 | `journal_search` | Find decisions | `briefId` or `runId`, optional `ref`, `type` |
 | `verify_update` | Move one verify item | `itemId`, `to`, optional `evidence`, `reason` |
-| `wrap_request` | Close a run | `runId`, optional `declareEmpty` |
+| `wrap_request` | Close a run | `runId` |
 
 `brief_submit` never approves. The human approves in the CLI or panel.

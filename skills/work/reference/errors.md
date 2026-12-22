@@ -13,6 +13,8 @@ Common codes:
 - `verify_waiting_human`: item still `chờ-human`.
 - `verify_reason_missing`: `chưa-đạt` or `chưa-kiểm` without a reason.
 - `verify_human_unconfirmed`: human item closed without the human.
+- `verify_evidence_missing`: `đạt` without evidence.
+- `verify_locked`: item is locked after a `needs_user` rejection; ask the human to unlock it.
 - `journal_empty`: no agent journal entry; ask the human to declare the run empty or add an entry.
 
 After three rejected wraps, the run is stuck. The human resolves it.

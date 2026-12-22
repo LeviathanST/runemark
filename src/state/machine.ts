@@ -7,6 +7,7 @@ import {
   countAgentJournal,
   createProject,
   createRun,
+  createVerifyItem,
   findProjectByRemote,
   findProjectByRootCommit,
   getActiveRun,
@@ -18,12 +19,13 @@ import {
   nextAttempt,
   purgeBrief,
   recordAnchors,
+  removeVerifyItem,
   updateBriefFields,
   updateRun,
   updateVerifyItem,
 } from "../store/queries.ts";
 import { StateError, WrapError, type Issue } from "./errors.ts";
-import type { Actor, Brief, GitInfo, Project, Run, VerifyItem, VerifyState } from "../types.ts";
+import type { Actor, Brief, GitInfo, Project, Run, VerifyGroup, VerifyItem, VerifyState } from "../types.ts";
 
 const HUMAN_ONLY = "human_only";
 const BRIEF_NOT_FOUND = "brief_not_found";
@@ -138,6 +140,188 @@ export function updateBrief(
   return updated;
 }
 
+const BRIEF_EDIT_FIELDS = ["slug", "task", "why", "context", "out", "open"] as const;
+
+function requireReason(reason: string | undefined, message: string): string {
+  const trimmed = reason?.trim() ?? "";
+  if (!trimmed) throw new StateError(REASON_REQUIRED, "needs_user", message);
+  return trimmed;
+}
+
+function applyBriefChangeStatus(db: Database, brief: Brief, active: Run | null): void {
+  if (brief.status === "ready" && !active) {
+    updateBriefFields(db, brief.id, { status: "draft", readyAt: null });
+  }
+}
+
+export function editBriefByHuman(
+  db: Database,
+  briefId: string,
+  patch: Partial<Pick<Brief, "slug" | "task" | "why" | "context" | "out" | "open">>,
+  reason: string | undefined,
+  actor: Actor,
+): Brief {
+  requireHuman(actor);
+  const reasonText = requireReason(reason, "Editing a brief requires a reason");
+  const brief = requireBrief(db, briefId);
+  if (brief.status === "dropped") {
+    throw new StateError("brief_dropped", "needs_user", "A dropped brief cannot be edited");
+  }
+
+  const changes: Partial<Pick<Brief, "slug" | "task" | "why" | "context" | "out" | "open">> = {};
+  const fields: string[] = [];
+  for (const field of BRIEF_EDIT_FIELDS) {
+    const value = patch[field];
+    if (value === undefined) continue;
+    if (value !== brief[field]) {
+      changes[field] = value;
+      fields.push(field);
+    }
+  }
+  if (!fields.length) return brief;
+
+  const active = getActiveRun(db, briefId);
+  updateBriefFields(db, briefId, changes);
+  applyBriefChangeStatus(db, brief, active);
+  addJournal(db, {
+    briefId,
+    runId: active?.id ?? null,
+    type: "brief_changed",
+    origin: "human",
+    decision: reasonText,
+    evidence: JSON.stringify({ fields }),
+  });
+  return getBrief(db, briefId)!;
+}
+
+export function addVerifyItem(
+  db: Database,
+  briefId: string,
+  input: { code: string; group: VerifyGroup; text: string },
+  reason: string | undefined,
+  actor: Actor,
+): VerifyItem {
+  requireHuman(actor);
+  const reasonText = requireReason(reason, "Adding a verify item requires a reason");
+  const brief = requireBrief(db, briefId);
+  if (brief.status === "dropped") {
+    throw new StateError("brief_dropped", "needs_user", "A dropped brief cannot be edited");
+  }
+  const code = input.code.trim();
+  const text = input.text.trim();
+  if (!code) throw new StateError("verify_code_required", "needs_user", "Verify code is required");
+  if (!text) throw new StateError("verify_text_required", "needs_user", "Verify text is required");
+  if (input.group !== "agent" && input.group !== "human") {
+    throw new StateError("invalid_group", "needs_user", "group must be agent or human");
+  }
+  if (listVerifyByBrief(db, briefId).some((item) => item.code === code)) {
+    throw new StateError("verify_code_duplicate", "needs_user", `Verify code ${code} already exists in this brief`);
+  }
+
+  const active = getActiveRun(db, briefId);
+  const item = createVerifyItem(db, { briefId, code, group: input.group, text });
+  applyBriefChangeStatus(db, brief, active);
+  addJournal(db, {
+    briefId,
+    runId: active?.id ?? null,
+    type: "brief_changed",
+    origin: "human",
+    decision: reasonText,
+    evidence: JSON.stringify({ action: "verify_added", itemId: item.id, code, group: input.group }),
+  });
+  return item;
+}
+
+export function editVerifyDefinition(
+  db: Database,
+  itemId: string,
+  patch: { text?: string; group?: VerifyGroup },
+  reason: string | undefined,
+  actor: Actor,
+): VerifyItem {
+  requireHuman(actor);
+  const reasonText = requireReason(reason, "Editing a verify item requires a reason");
+  const item = getVerifyItem(db, itemId);
+  if (!item) throw new StateError("verify_not_found", "needs_user", `verify item ${itemId} not found`);
+  if (item.lockedAt) {
+    throw new StateError("verify_locked", "needs_user", `Verify item ${item.code} is locked; ask the human to unlock it`, item.id);
+  }
+  const brief = requireBrief(db, item.briefId);
+  if (brief.status === "dropped") {
+    throw new StateError("brief_dropped", "needs_user", "A dropped brief cannot be edited");
+  }
+  if (patch.text === undefined && patch.group === undefined) {
+    throw new StateError("verify_patch_empty", "needs_user", "Provide text or group");
+  }
+
+  const changes: Partial<Pick<VerifyItem, "text" | "group">> = {};
+  const fields: string[] = [];
+  if (patch.text !== undefined) {
+    const text = patch.text.trim();
+    if (!text) throw new StateError("verify_text_required", "needs_user", "Verify text is required");
+    if (text !== item.text) {
+      changes.text = text;
+      fields.push("text");
+    }
+  }
+  if (patch.group !== undefined) {
+    if (patch.group !== "agent" && patch.group !== "human") {
+      throw new StateError("invalid_group", "needs_user", "group must be agent or human");
+    }
+    if (patch.group !== item.group) {
+      if (patch.group === "agent" && item.state === "chờ-human") {
+        throw new StateError("invalid_group_state", "needs_user", "chờ-human is only valid for human group");
+      }
+      changes.group = patch.group;
+      fields.push("group");
+    }
+  }
+  if (!fields.length) return item;
+
+  const active = getActiveRun(db, brief.id);
+  updateVerifyItem(db, itemId, changes);
+  applyBriefChangeStatus(db, brief, active);
+  addJournal(db, {
+    briefId: brief.id,
+    runId: active?.id ?? null,
+    type: "brief_changed",
+    origin: "human",
+    decision: reasonText,
+    evidence: JSON.stringify({ action: "verify_edited", itemId, fields }),
+  });
+  return getVerifyItem(db, itemId)!;
+}
+
+export function deleteVerifyItem(
+  db: Database,
+  itemId: string,
+  reason: string | undefined,
+  actor: Actor,
+): void {
+  requireHuman(actor);
+  const reasonText = requireReason(reason, "Deleting a verify item requires a reason");
+  const item = getVerifyItem(db, itemId);
+  if (!item) throw new StateError("verify_not_found", "needs_user", `verify item ${itemId} not found`);
+  if (item.lockedAt) {
+    throw new StateError("verify_locked", "needs_user", `Verify item ${item.code} is locked; ask the human to unlock it`, item.id);
+  }
+  const brief = requireBrief(db, item.briefId);
+  if (brief.status === "dropped") {
+    throw new StateError("brief_dropped", "needs_user", "A dropped brief cannot be edited");
+  }
+  const active = getActiveRun(db, brief.id);
+  removeVerifyItem(db, itemId);
+  applyBriefChangeStatus(db, brief, active);
+  addJournal(db, {
+    briefId: brief.id,
+    runId: active?.id ?? null,
+    type: "brief_changed",
+    origin: "human",
+    decision: reasonText,
+    evidence: JSON.stringify({ action: "verify_deleted", itemId, code: item.code }),
+  });
+}
+
 export function startRun(
   db: Database,
   briefId: string,
@@ -248,6 +432,9 @@ export function transitionVerify(
 ): VerifyItem {
   const item = getVerifyItem(db, itemId);
   if (!item) throw new StateError("verify_not_found", "needs_user", `verify item ${itemId} not found`);
+  if (item.lockedAt) {
+    throw new StateError("verify_locked", "needs_user", `Verify item ${item.code} is locked; ask the human to unlock it`, item.id);
+  }
 
   const run = getActiveRun(db, item.briefId);
   if (!run) throw new StateError(RUN_CLOSED, "needs_user", "No open run for this verify item");
@@ -272,6 +459,12 @@ export function transitionVerify(
   if (to === "chưa-đạt" && !payload.evidence?.trim()) {
     throw new StateError("evidence_required", "needs_user", "chưa-đạt requires the failing output");
   }
+  if (to === "đạt" && !payload.evidence?.trim()) {
+    throw new StateError("evidence_required", "self_fixable", "đạt requires evidence", item.id);
+  }
+  if (actor.kind === "human" && !payload.reason?.trim()) {
+    throw new StateError(REASON_REQUIRED, "needs_user", "Human verify updates require a reason");
+  }
 
   const updated = updateVerifyItem(db, itemId, {
     state: to,
@@ -284,6 +477,7 @@ export function transitionVerify(
     runId: run.id,
     type: "verify_changed",
     origin: actor.kind,
+    why: payload.reason?.trim() ?? "",
     evidence: JSON.stringify({ itemId, to }),
   });
   return updated;
@@ -295,11 +489,31 @@ export function wrapRun(
   actor: Actor,
   options: { declareEmpty?: boolean } = {},
 ): Run {
+  if (options.declareEmpty && actor.kind !== "human") {
+    throw new StateError(HUMAN_ONLY, "needs_user", "Only the human can declare an empty run");
+  }
   const run = requireOpenRun(db, runId);
+  const agentJournalCount = countAgentJournal(db, runId);
+  if (options.declareEmpty && agentJournalCount > 0) {
+    throw new StateError(
+      "journal_not_empty",
+      "needs_user",
+      "declareEmpty is only allowed when the run has no agent journal entry",
+    );
+  }
   const items = listVerifyByBrief(db, run.briefId);
   const issues: Issue[] = [];
 
   for (const item of items) {
+    if (item.lockedAt) {
+      issues.push({
+        code: "verify_locked",
+        kind: "needs_user",
+        message: `${item.code} is locked until the human unlocks it`,
+        itemId: item.id,
+      });
+      continue;
+    }
     if (item.state === "chưa-làm") {
       issues.push({
         code: "verify_unfinished",
@@ -317,6 +531,14 @@ export function wrapRun(
         itemId: item.id,
       });
       continue;
+    }
+    if (item.state === "đạt" && !item.evidence.trim()) {
+      issues.push({
+        code: "verify_evidence_missing",
+        kind: "self_fixable",
+        message: `${item.code} is đạt without evidence`,
+        itemId: item.id,
+      });
     }
     if ((item.state === "chưa-đạt" || item.state === "chưa-kiểm") && !item.reason.trim()) {
       issues.push({
@@ -338,7 +560,7 @@ export function wrapRun(
     }
   }
 
-  if (countAgentJournal(db, runId) === 0 && !options.declareEmpty) {
+  if (agentJournalCount === 0 && !options.declareEmpty) {
     issues.push({
       code: "journal_empty",
       kind: "needs_user",
@@ -347,6 +569,14 @@ export function wrapRun(
   }
 
   if (issues.length) {
+    const locked = new Set<string>();
+    for (const issue of issues) {
+      if (issue.kind !== "needs_user" || !issue.itemId || locked.has(issue.itemId)) continue;
+      const item = items.find((entry) => entry.id === issue.itemId);
+      if (!item || item.lockedAt) continue;
+      updateVerifyItem(db, issue.itemId, { lockedAt: now() });
+      locked.add(issue.itemId);
+    }
     addJournal(db, {
       briefId: run.briefId,
       runId,
@@ -377,6 +607,34 @@ export function wrapRun(
   });
   addJournal(db, { briefId: run.briefId, runId, type: "run_wrapped", origin: actor.kind });
   return wrapped;
+}
+
+export function unlockVerifyItem(
+  db: Database,
+  itemId: string,
+  reason: string,
+  actor: Actor,
+): VerifyItem {
+  requireHuman(actor);
+  if (!reason.trim()) {
+    throw new StateError(REASON_REQUIRED, "needs_user", "Unlocking a verify item requires a reason");
+  }
+  const item = getVerifyItem(db, itemId);
+  if (!item) throw new StateError("verify_not_found", "needs_user", `verify item ${itemId} not found`);
+  if (!item.lockedAt) {
+    throw new StateError("verify_not_locked", "needs_user", `verify item ${itemId} is not locked`, item.id);
+  }
+  const updated = updateVerifyItem(db, itemId, { lockedAt: null });
+  const active = getActiveRun(db, item.briefId);
+  addJournal(db, {
+    briefId: item.briefId,
+    runId: active?.id ?? null,
+    type: "verify_unlocked",
+    origin: "human",
+    decision: reason,
+    evidence: JSON.stringify({ itemId }),
+  });
+  return updated;
 }
 
 export function abandonRun(db: Database, runId: string, reason: string, actor: Actor): Run {

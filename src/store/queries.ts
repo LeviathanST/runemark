@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { defaultProjectName } from "./project-name.ts";
 import type {
   Brief,
   BriefStatus,
@@ -48,6 +49,7 @@ function parseRefs(raw: string): string[] {
 
 type ProjectRow = {
   id: string;
+  name: string;
   canonical_remote: string;
   root_commit: string | null;
   created_at: string;
@@ -57,6 +59,7 @@ type ProjectRow = {
 function mapProject(row: ProjectRow): Project {
   return {
     id: row.id,
+    name: row.name,
     canonicalRemote: row.canonical_remote,
     rootCommit: row.root_commit,
     createdAt: row.created_at,
@@ -169,6 +172,7 @@ type VerifyRow = {
   state: VerifyState;
   evidence: string;
   reason: string;
+  locked_at: string | null;
   updated_at: string;
 };
 
@@ -182,25 +186,32 @@ function mapVerify(row: VerifyRow): VerifyItem {
     state: row.state,
     evidence: row.evidence,
     reason: row.reason,
+    lockedAt: row.locked_at,
     updatedAt: row.updated_at,
   };
 }
 
 export function createProject(
   db: Database,
-  input: { remote: string; rootCommit?: string | null },
+  input: { remote: string; rootCommit?: string | null; name?: string | null },
 ): Project {
   const id = randomUUID();
   const at = now();
+  const name = input.name?.trim() || defaultProjectName(input.remote);
   db.query(
-    "INSERT INTO projects (id, canonical_remote, root_commit, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-  ).run(id, input.remote, input.rootCommit ?? null, at, at);
+    "INSERT INTO projects (id, name, canonical_remote, root_commit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(id, name, input.remote, input.rootCommit ?? null, at, at);
   return getProject(db, id)!;
 }
 
 export function getProject(db: Database, id: string): Project | null {
   const row = db.query("SELECT * FROM projects WHERE id = ?").get(id) as ProjectRow | null;
   return row ? mapProject(row) : null;
+}
+
+export function listProjects(db: Database): Project[] {
+  const rows = db.query("SELECT * FROM projects ORDER BY created_at DESC").all() as ProjectRow[];
+  return rows.map(mapProject);
 }
 
 export function findProjectByRemote(db: Database, remote: string): Project | null {
@@ -699,13 +710,21 @@ export function listVerifyByBrief(db: Database, briefId: string): VerifyItem[] {
 export function updateVerifyItem(
   db: Database,
   id: string,
-  patch: Partial<Pick<VerifyItem, "state" | "evidence" | "reason">>,
+  patch: Partial<Pick<VerifyItem, "state" | "evidence" | "reason" | "lockedAt" | "text" | "group">>,
 ): VerifyItem {
   const columns: string[] = [];
-  const values: string[] = [];
+  const values: (string | null)[] = [];
   if (patch.state !== undefined) {
     columns.push("state = ?");
     values.push(patch.state);
+  }
+  if (patch.text !== undefined) {
+    columns.push("text = ?");
+    values.push(patch.text);
+  }
+  if (patch.group !== undefined) {
+    columns.push("group_name = ?");
+    values.push(patch.group);
   }
   if (patch.evidence !== undefined) {
     if (patch.evidence.length > EVIDENCE_MAX) {
@@ -718,12 +737,20 @@ export function updateVerifyItem(
     columns.push("reason = ?");
     values.push(patch.reason);
   }
+  if (patch.lockedAt !== undefined) {
+    columns.push("locked_at = ?");
+    values.push(patch.lockedAt);
+  }
   if (columns.length) {
     columns.push("updated_at = ?");
     values.push(now());
     db.query(`UPDATE verify_items SET ${columns.join(", ")} WHERE id = ?`).run(...values, id);
   }
   return getVerifyItem(db, id)!;
+}
+
+export function removeVerifyItem(db: Database, id: string): void {
+  db.query("DELETE FROM verify_items WHERE id = ?").run(id);
 }
 
 export function latestVerifyActor(db: Database, itemId: string): ActorKind | null {

@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { defaultProjectName } from "./project-name.ts";
 
 export type Migration = {
   version: number;
@@ -140,6 +141,91 @@ CREATE INDEX idx_journal_anchors_journal ON journal_anchors(journal_id);
       db.exec(
         "ALTER TABLE machines ADD COLUMN role TEXT NOT NULL DEFAULT 'agent' CHECK (role IN ('human', 'agent'));",
       ),
+  },
+  {
+    version: 4,
+    up: (db) => {
+      db.exec("ALTER TABLE verify_items ADD COLUMN locked_at TEXT;");
+      db.exec(`
+CREATE TABLE journal_v4 (
+  id TEXT PRIMARY KEY,
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  brief_id TEXT REFERENCES briefs(id) ON DELETE CASCADE,
+  run_id TEXT REFERENCES runs(id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN (
+    'decision', 'correction', 'constraint', 'dead_end',
+    'run_started', 'session_attached', 'session_resumed',
+    'gate_approved', 'brief_changed', 'verify_changed', 'verify_unlocked',
+    'wrap_rejected', 'wrap_declared_empty', 'run_wrapped',
+    'run_abandoned', 'alias_suggestion', 'alias_confirmed', 'tool_failed'
+  )),
+  origin TEXT NOT NULL CHECK (origin IN ('human', 'agent')),
+  refs TEXT NOT NULL DEFAULT '[]',
+  decision TEXT NOT NULL DEFAULT '',
+  why TEXT NOT NULL DEFAULT '',
+  rejected TEXT NOT NULL DEFAULT '',
+  evidence TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  CHECK ((project_id IS NOT NULL) + (brief_id IS NOT NULL) = 1)
+);
+
+INSERT INTO journal_v4
+  (id, project_id, brief_id, run_id, type, origin, refs, decision, why, rejected, evidence, created_at)
+SELECT id, project_id, brief_id, run_id, type, origin, refs, decision, why, rejected, evidence, created_at
+FROM journal;
+
+CREATE TABLE journal_anchors_tmp (
+  journal_id TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  path TEXT NOT NULL,
+  hash TEXT,
+  exists_at_write INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (journal_id, ref)
+);
+
+INSERT INTO journal_anchors_tmp (journal_id, ref, path, hash, exists_at_write, created_at)
+SELECT journal_id, ref, path, hash, exists_at_write, created_at
+FROM journal_anchors;
+
+DROP TABLE journal_anchors;
+DROP TABLE journal;
+ALTER TABLE journal_v4 RENAME TO journal;
+
+CREATE INDEX idx_journal_brief ON journal(brief_id);
+CREATE INDEX idx_journal_project ON journal(project_id);
+CREATE INDEX idx_journal_run ON journal(run_id);
+
+CREATE TABLE journal_anchors (
+  journal_id TEXT NOT NULL REFERENCES journal(id) ON DELETE CASCADE,
+  ref TEXT NOT NULL,
+  path TEXT NOT NULL,
+  hash TEXT,
+  exists_at_write INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (journal_id, ref)
+);
+
+INSERT INTO journal_anchors (journal_id, ref, path, hash, exists_at_write, created_at)
+SELECT journal_id, ref, path, hash, exists_at_write, created_at
+FROM journal_anchors_tmp;
+
+DROP TABLE journal_anchors_tmp;
+CREATE INDEX idx_journal_anchors_journal ON journal_anchors(journal_id);
+`);
+    },
+  },
+  {
+    version: 5,
+    up: (db) => {
+      db.exec("ALTER TABLE projects ADD COLUMN name TEXT NOT NULL DEFAULT '';");
+      const rows = db
+        .query("SELECT id, canonical_remote FROM projects")
+        .all() as { id: string; canonical_remote: string }[];
+      for (const row of rows) {
+        db.query("UPDATE projects SET name = ? WHERE id = ?").run(defaultProjectName(row.canonical_remote), row.id);
+      }
+    },
   },
 ];
 

@@ -7,6 +7,7 @@ export type Actor = {
 
 export type Project = {
   id: string;
+  name: string;
   canonicalRemote: string;
   rootCommit: string | null;
   createdAt: string;
@@ -58,6 +59,7 @@ export type JournalType =
   | "gate_approved"
   | "brief_changed"
   | "verify_changed"
+  | "verify_unlocked"
   | "wrap_rejected"
   | "wrap_declared_empty"
   | "run_wrapped"
@@ -99,6 +101,7 @@ export type VerifyItem = {
   state: VerifyState;
   evidence: string;
   reason: string;
+  lockedAt: string | null;
   updatedAt: string;
 };
 
