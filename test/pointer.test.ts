@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { agent, human, setup } from "./helpers.ts";
-import { addAgentJournal, startRun, transitionVerify, wrapRun } from "../src/state/machine.ts";
+import { addAgentJournal, editBriefByHuman, startRun, transitionVerify, wrapRun } from "../src/state/machine.ts";
 import { listVerifyByBrief } from "../src/store/queries.ts";
 import { pointerForRun } from "../src/pointer.ts";
 
@@ -27,7 +27,7 @@ describe("pointerForRun", () => {
     expect(pointer).toContain("Waiting human: V2.");
     expect(pointer).toContain("do not close human items yourself");
 
-    transitionVerify(db, humanItem.id, "đạt", { evidence: "human confirms" }, human);
+    transitionVerify(db, humanItem.id, "đạt", { evidence: "human confirms", reason: "human checked" }, human);
     addAgentJournal(
       db,
       {
@@ -49,5 +49,15 @@ describe("pointerForRun", () => {
     pointer = pointerForRun(db, run.id);
     expect(pointer).toContain("Phase: done.");
     expect(pointer).toContain("outcome: wrapped.");
+  });
+
+  it("AC-11 warns when the human edits the brief during an active run", () => {
+    const { db, brief } = setup();
+    const run = startRun(db, brief.id, human);
+    expect(pointerForRun(db, run.id)).not.toContain("Brief changed after gate");
+
+    editBriefByHuman(db, brief.id, { task: "changed task" }, "clarify scope", human);
+
+    expect(pointerForRun(db, run.id)).toContain("Brief changed after gate");
   });
 });

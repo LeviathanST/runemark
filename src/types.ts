@@ -7,6 +7,7 @@ export type Actor = {
 
 export type Project = {
   id: string;
+  name: string;
   canonicalRemote: string;
   rootCommit: string | null;
   createdAt: string;

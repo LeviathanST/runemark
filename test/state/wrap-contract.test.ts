@@ -67,7 +67,13 @@ describe("wrap contract hardening", () => {
     expect(missingHuman.code).toBe("evidence_required");
     expect(missingHuman.kind).toBe("self_fixable");
 
-    const closed = transitionVerify(db, humanItem.id, "đạt", { evidence: "human confirms" }, human);
+    const closed = transitionVerify(
+      db,
+      humanItem.id,
+      "đạt",
+      { evidence: "human confirms", reason: "human checked" },
+      human,
+    );
     expect(closed.state).toBe("đạt");
     expect(run.id).toBeTruthy();
   });

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.ts";
 
 export type OpenOptions = {
@@ -82,8 +82,13 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
     (item) => item.canonicalRemote === remote || (rootCommit && item.rootCommit === rootCommit),
   );
   if (!project) {
-    project = (await request<{ project: Project }>(base, humanToken, "/api/projects", "POST", { remote, rootCommit }))
-      .project;
+    project = (
+      await request<{ project: Project }>(base, humanToken, "/api/projects", "POST", {
+        remote,
+        rootCommit,
+        name: basename(cwd),
+      })
+    ).project;
   }
 
   const state = await request<{ briefs: Brief[] }>(base, humanToken, "/api/state");

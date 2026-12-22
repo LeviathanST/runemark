@@ -22,7 +22,7 @@ describe("verify authorization", () => {
     const presented = transitionVerify(db, item.id, "chờ-human", { evidence: "agent evidence" }, agent);
     expect(presented.state).toBe("chờ-human");
 
-    const closed = transitionVerify(db, item.id, "đạt", { evidence: "human confirms" }, human);
+    const closed = transitionVerify(db, item.id, "đạt", { evidence: "human confirms", reason: "human checked" }, human);
     expect(closed.state).toBe("đạt");
     expect(latestVerifyActor(db, item.id)).toBe("human");
   });

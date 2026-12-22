@@ -3,7 +3,7 @@ serve-purpose: Định nghĩa schema SQLite của store runemark để implement
 status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-14
-updated-on: 2026-12-21
+updated-on: 2026-12-22
 related-docs:
   - RECIPE.md
   - docs/decisions.md
@@ -26,7 +26,7 @@ Store là nguồn sự thật duy nhất của runemark: brief, run, journal và
 
 | Bảng | Trường chính | Ràng buộc |
 |---|---|---|
-| `projects` | `id`, `canonical_remote`, `root_commit`, `created_at`, `updated_at` | `canonical_remote` unique |
+| `projects` | `id`, `name`, `canonical_remote`, `root_commit`, `created_at`, `updated_at` | `canonical_remote` unique; `name` không unique, mặc định suy từ `canonical_remote` |
 | `project_aliases` | `project_id`, `remote_url`, `created_at` | `remote_url` unique |
 | `briefs` | `id`, `project_id`, `slug`, `status`, `task`, `why`, `context`, `out`, `open`, `created_at`, `updated_at`, `ready_at` | unique(`project_id`, `slug`); status là `draft`, `ready`, `dropped` |
 | `runs` | `id`, `brief_id`, `attempt`, `brief_snapshot`, `verify_states`, `started_at`, `wrapped_at`, `outcome`, `cwd`, `branch`, `host`, `machine_id` | unique(`brief_id`, `attempt`); `brief_snapshot` là JSON chụp nội dung brief đã duyệt; `verify_states` là JSON chụp lúc wrap, null cho tới khi wrap |
@@ -66,7 +66,7 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 
 | ID | Điều kiện | Cách kiểm |
 |---|---|---|
-| `AC-1` | DB trống khởi tạo lên schema version 4 gồm đủ chín bảng và các unique đã liệt kê | `bun test test/store/schema.test.ts` |
+| `AC-1` | DB trống khởi tạo lên schema version 5 gồm đủ chín bảng và các unique đã liệt kê | `bun test test/store/schema.test.ts` |
 | `AC-2` | Purge một brief xoá brief đó cùng runs, run_sessions, journal rows và verify items của nó, không đụng brief khác | `bun test test/store/purge.test.ts` |
 | `AC-3` | Slug trùng trong cùng project bị từ chối, slug khác project được chấp nhận | `bun test test/store/briefs.test.ts` |
 | `AC-4` | Hai run của cùng brief không có cùng số `attempt` | `bun test test/store/runs.test.ts` |

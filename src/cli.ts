@@ -250,7 +250,13 @@ async function main(): Promise<void> {
   }
 
   if (command === "project" && sub === "create") {
-    out(await api("/api/projects", "POST", { remote: String(options.remote ?? ""), rootCommit: String(options.root ?? "") }));
+    out(
+      await api("/api/projects", "POST", {
+        remote: String(options.remote ?? ""),
+        rootCommit: String(options.root ?? ""),
+        name: options.name ? String(options.name) : undefined,
+      }),
+    );
     return;
   }
 
@@ -291,11 +297,14 @@ async function main(): Promise<void> {
   }
 
   if (command === "verify" && sub === "add") {
+    const parsed = parseArgs(rest);
+    const pos = parsed.positionals;
     out(
-      await api(`/api/briefs/${encodeURIComponent(rest[0])}/verify`, "POST", {
-        code: rest[1],
-        group: rest[2],
-        text: rest.slice(3).join(" "),
+      await api(`/api/briefs/${encodeURIComponent(String(pos[0] ?? ""))}/verify`, "POST", {
+        code: String(pos[1] ?? ""),
+        group: String(pos[2] ?? ""),
+        text: pos.slice(3).join(" "),
+        reason: parsed.options.reason ? String(parsed.options.reason) : undefined,
       }),
     );
     return;

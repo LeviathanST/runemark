@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { defaultProjectName } from "./project-name.ts";
 
 export type Migration = {
   version: number;
@@ -212,6 +213,18 @@ FROM journal_anchors_tmp;
 DROP TABLE journal_anchors_tmp;
 CREATE INDEX idx_journal_anchors_journal ON journal_anchors(journal_id);
 `);
+    },
+  },
+  {
+    version: 5,
+    up: (db) => {
+      db.exec("ALTER TABLE projects ADD COLUMN name TEXT NOT NULL DEFAULT '';");
+      const rows = db
+        .query("SELECT id, canonical_remote FROM projects")
+        .all() as { id: string; canonical_remote: string }[];
+      for (const row of rows) {
+        db.query("UPDATE projects SET name = ? WHERE id = ?").run(defaultProjectName(row.canonical_remote), row.id);
+      }
     },
   },
 ];

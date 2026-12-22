@@ -6,7 +6,6 @@ import {
   createBrief,
   createMachine,
   createProject,
-  createVerifyItem,
   findMachineByToken,
   getBrief,
   getRun,
@@ -24,10 +23,14 @@ import {
   addJournal,
 } from "../store/queries.ts";
 import {
+  addVerifyItem,
   approveBrief,
   attachSessionToRun,
   deleteBrief,
+  deleteVerifyItem,
   dropBrief,
+  editBriefByHuman,
+  editVerifyDefinition,
   startRun,
   transitionVerify,
   unlockVerifyItem,
@@ -104,8 +107,15 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
 
       if (method === "POST" && path === "/api/projects") {
         requireHuman(actor);
-        const body = (await request.json()) as { remote?: string; rootCommit?: string };
-        return json({ ok: true, project: createProject(db, { remote: String(body.remote ?? ""), rootCommit: body.rootCommit }) });
+        const body = (await request.json()) as { remote?: string; rootCommit?: string; name?: string };
+        return json({
+          ok: true,
+          project: createProject(db, {
+            remote: String(body.remote ?? ""),
+            rootCommit: body.rootCommit,
+            name: body.name,
+          }),
+        });
       }
 
       if (method === "POST" && path === "/api/briefs") {
@@ -146,6 +156,18 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
         return json({ ok: true, brief: approveBrief(db, parts[2], actor) });
       }
 
+      if (method === "POST" && parts.length === 4 && parts[1] === "briefs" && parts[3] === "edit") {
+        const body = (await request.json()) as Record<string, string | undefined>;
+        const patch: Record<string, string> = {};
+        for (const field of ["slug", "task", "why", "context", "out", "open"] as const) {
+          if (body[field] !== undefined) patch[field] = String(body[field]);
+        }
+        return json({
+          ok: true,
+          brief: editBriefByHuman(db, parts[2], patch, String(body.reason ?? ""), actor),
+        });
+      }
+
       if (method === "POST" && parts.length === 4 && parts[1] === "briefs" && parts[3] === "drop") {
         requireHuman(actor);
         return json({ ok: true, brief: dropBrief(db, parts[2], actor) });
@@ -158,16 +180,25 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
       }
 
       if (method === "POST" && parts.length === 4 && parts[1] === "briefs" && parts[3] === "verify") {
-        requireHuman(actor);
-        const body = (await request.json()) as { code?: string; group?: "agent" | "human"; text?: string };
+        const body = (await request.json()) as {
+          code?: string;
+          group?: "agent" | "human";
+          text?: string;
+          reason?: string;
+        };
         return json({
           ok: true,
-          item: createVerifyItem(db, {
-            briefId: parts[2],
-            code: String(body.code ?? ""),
-            group: body.group === "human" ? "human" : "agent",
-            text: String(body.text ?? ""),
-          }),
+          item: addVerifyItem(
+            db,
+            parts[2],
+            {
+              code: String(body.code ?? ""),
+              group: body.group === "human" ? "human" : "agent",
+              text: String(body.text ?? ""),
+            },
+            body.reason,
+            actor,
+          ),
         });
       }
 
@@ -266,6 +297,23 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
       if (method === "POST" && parts.length === 4 && parts[1] === "verify" && parts[3] === "unlock") {
         const body = (await request.json()) as { reason?: string };
         return json({ ok: true, item: unlockVerifyItem(db, parts[2], String(body.reason ?? ""), actor) });
+      }
+
+      if (method === "POST" && parts.length === 4 && parts[1] === "verify" && parts[3] === "edit") {
+        const body = (await request.json()) as { text?: string; group?: "agent" | "human"; reason?: string };
+        const patch: { text?: string; group?: "agent" | "human" } = {};
+        if (body.text !== undefined) patch.text = String(body.text);
+        if (body.group !== undefined) patch.group = body.group;
+        return json({
+          ok: true,
+          item: editVerifyDefinition(db, parts[2], patch, body.reason, actor),
+        });
+      }
+
+      if (method === "DELETE" && parts.length === 3 && parts[1] === "verify") {
+        const body = (await request.json()) as { reason?: string };
+        deleteVerifyItem(db, parts[2], body.reason, actor);
+        return json({ ok: true });
       }
 
       if (method === "POST" && parts.length === 3 && parts[1] === "tools") {

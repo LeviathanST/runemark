@@ -300,19 +300,32 @@ export const PANEL_HTML = `<!DOCTYPE html>
   const STORAGE_KEY = "runemark-token";
   const TOKEN_ERROR = "Token sai hoặc trống. Hãy kiểm tra ~/.local/share/runemark/human.token.";
 
+  const HUMAN_TRANSITIONS = {
+    "chưa-làm": ["đạt", "chưa-kiểm", "chưa-đạt"],
+    "chờ-human": ["đạt", "chưa-kiểm", "chưa-đạt"],
+    "chưa-đạt": ["đạt", "chưa-kiểm"],
+    "đạt": ["chưa-đạt"],
+    "chưa-kiểm": ["chưa-làm"]
+  };
+
   const state = {
     token: localStorage.getItem(STORAGE_KEY) || new URLSearchParams(location.search).get("token") || "",
     tokenInput: "",
     tokenError: "",
     screen: "token",
     briefs: [],
+    projects: [],
     detail: null,
     runData: null,
     briefTab: "verify",
     runTab: "verify",
     error: null,
-    verdictDraft: null,
-    verdictError: "",
+    resultDraft: null,
+    unlockDraft: null,
+    definitionDraft: null,
+    deleteDraft: null,
+    addVerifyDraft: { code: "", group: "agent", text: "", reason: "" },
+    briefEditDraft: null,
     declareEmpty: false,
     journalFilter: "all"
   };
@@ -350,6 +363,38 @@ export const PANEL_HTML = `<!DOCTYPE html>
   function parseJson(value) {
     if (!value) return null;
     try { return JSON.parse(value); } catch (error) { return null; }
+  }
+  function projectName(projectId) {
+    const list = state.projects || [];
+    for (let index = 0; index < list.length; index += 1) {
+      if (list[index].id === projectId && list[index].name) return list[index].name;
+    }
+    return projectId;
+  }
+  function findVerifyItem(id) {
+    const lists = [];
+    if (state.detail && state.detail.verify) lists.push(state.detail.verify);
+    if (state.runData && state.runData.verify) lists.push(state.runData.verify);
+    for (let index = 0; index < lists.length; index += 1) {
+      for (let item = 0; item < lists[index].length; item += 1) {
+        if (lists[index][item].id === id) return lists[index][item];
+      }
+    }
+    return null;
+  }
+  function resetDrafts() {
+    state.resultDraft = null;
+    state.unlockDraft = null;
+    state.definitionDraft = null;
+    state.deleteDraft = null;
+    state.addVerifyDraft = { code: "", group: "agent", text: "", reason: "" };
+    state.briefEditDraft = null;
+    state.declareEmpty = false;
+  }
+  function currentBriefId() {
+    if (state.detail && state.detail.brief) return state.detail.brief.id;
+    if (state.runData && state.runData.run) return state.runData.run.briefId;
+    return "";
   }
 
   async function api(path, options) {
@@ -452,14 +497,78 @@ export const PANEL_HTML = `<!DOCTYPE html>
     return html;
   }
 
-  function renderVerify(v, allowVerdict) {
+  function renderUnlockControl(v) {
+    const draft = state.unlockDraft && state.unlockDraft.itemId === v.id ? state.unlockDraft : null;
+    if (!draft) {
+      return '<button class="btn-tonal" type="button" data-act="unlock-open" data-id="' + esc(v.id) + '">Mở khóa</button>';
+    }
+    return '<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">' +
+      '<input class="text-input" id="unlock-reason" aria-label="Lý do mở khóa" placeholder="Nhập reason để mở khóa" value="' + esc(draft.reason) + '">' +
+      '<div style="display:flex;gap:6px">' +
+      '<button class="btn-primary" type="button" data-act="unlock-save" data-id="' + esc(v.id) + '">Xác nhận mở khóa</button>' +
+      '<button class="btn-tonal" type="button" data-act="unlock-cancel">Huỷ</button>' +
+      '</div></div>';
+  }
+
+  function renderDefinitionControl(v) {
+    const draft = state.definitionDraft && state.definitionDraft.itemId === v.id ? state.definitionDraft : null;
+    if (!draft) {
+      return '<button class="btn-tonal" type="button" data-act="definition-open" data-id="' + esc(v.id) + '">Sửa định nghĩa</button>';
+    }
+    return '<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">' +
+      '<input class="text-input" id="definition-text" aria-label="Nội dung tiêu chí" placeholder="text" value="' + esc(draft.text) + '">' +
+      '<select class="text-input" id="definition-group" aria-label="Nhóm">' +
+      '<option value="agent"' + (draft.group === "agent" ? " selected" : "") + '>agent</option>' +
+      '<option value="human"' + (draft.group === "human" ? " selected" : "") + '>human</option>' +
+      '</select>' +
+      '<input class="text-input" id="definition-reason" aria-label="Lý do sửa" placeholder="Nhập reason" value="' + esc(draft.reason) + '">' +
+      '<div style="display:flex;gap:6px">' +
+      '<button class="btn-primary" type="button" data-act="definition-save" data-id="' + esc(v.id) + '">Lưu định nghĩa</button>' +
+      '<button class="btn-tonal" type="button" data-act="definition-cancel">Huỷ</button>' +
+      '</div></div>';
+  }
+
+  function renderDeleteControl(v) {
+    const draft = state.deleteDraft && state.deleteDraft.itemId === v.id ? state.deleteDraft : null;
+    if (!draft) {
+      return '<button class="btn-danger" type="button" data-act="delete-open" data-id="' + esc(v.id) + '">Xóa mục</button>';
+    }
+    return '<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">' +
+      '<input class="text-input" id="delete-reason" aria-label="Lý do xóa" placeholder="Nhập reason để xóa" value="' + esc(draft.reason) + '">' +
+      '<div style="display:flex;gap:6px">' +
+      '<button class="btn-danger" type="button" data-act="delete-save" data-id="' + esc(v.id) + '">Xác nhận xóa</button>' +
+      '<button class="btn-tonal" type="button" data-act="delete-cancel">Huỷ</button>' +
+      '</div></div>';
+  }
+
+  function renderResultControl(v) {
+    const draft = state.resultDraft && state.resultDraft.itemId === v.id ? state.resultDraft : null;
+    if (!draft) {
+      return '<button class="btn-tonal" type="button" data-act="result-open" data-id="' + esc(v.id) + '">Sửa kết quả</button>';
+    }
+    const allowed = HUMAN_TRANSITIONS[v.state] || [];
+    let html = '<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">';
+    html += '<select class="text-input" id="result-to" aria-label="Trạng thái">' + allowed.map(function(to) {
+      return '<option value="' + esc(to) + '"' + (draft.to === to ? " selected" : "") + '>' + esc(to) + '</option>';
+    }).join("") + '</select>';
+    html += '<input class="text-input" id="result-evidence" aria-label="Bằng chứng" placeholder="evidence" value="' + esc(draft.evidence) + '">';
+    html += '<input class="text-input" id="result-reason" aria-label="Lý do" placeholder="Nhập reason" value="' + esc(draft.reason) + '">';
+    html += '<div style="display:flex;gap:6px">' +
+      '<button class="btn-primary" type="button" data-act="result-save" data-id="' + esc(v.id) + '">Lưu kết quả</button>' +
+      '<button class="btn-tonal" type="button" data-act="result-cancel">Huỷ</button>' +
+      '</div></div>';
+    return html;
+  }
+
+  function renderVerify(v, opts) {
     const isHuman = v.group === "human";
-    const draft = state.verdictDraft && state.verdictDraft.itemId === v.id ? state.verdictDraft : null;
-    const needsReason = draft && (draft.to === "chưa-kiểm" || draft.to === "chưa-đạt");
-    let html = '<div class="block' + (isHuman && v.state === "chưa-làm" ? " focus" : "") + '">';
+    const locked = Boolean(v.lockedAt);
+    const canEdit = Boolean(opts && opts.canEdit);
+    const canEditResult = Boolean(opts && opts.canEditResult);
+    let html = '<div class="block' + (isHuman && v.state === "chưa-làm" && !locked ? " focus" : "") + '">';
     html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">';
     html += '<div style="font-size:14px;font-weight:500"><span class="code-tag' + (isHuman ? "" : " muted") + '">' + esc(v.code) + '</span>' + esc(v.text) + '</div>';
-    html += '<span class="chip ' + chipCls(v.state) + '">' + esc(v.state) + '</span>';
+    html += '<div style="display:flex;gap:4px;align-items:center">' + (locked ? '<span class="chip err">locked</span>' : '') + '<span class="chip ' + chipCls(v.state) + '">' + esc(v.state) + '</span></div>';
     html += '</div>';
     html += '<div class="meta-line" style="margin:6px 0 0">';
     html += '<span>group: ' + esc(v.group) + '</span>';
@@ -467,39 +576,38 @@ export const PANEL_HTML = `<!DOCTYPE html>
     if (v.evidence) html += '<span class="mono">evidence: ' + esc(v.evidence) + '</span>';
     if (v.reason) html += '<span>reason: ' + esc(v.reason) + '</span>';
     html += '</div>';
-    if (isHuman && allowVerdict) {
-      html += '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:11px">';
-      const options = [
-        { to: "đạt", label: "Đạt" },
-        { to: "chưa-kiểm", label: "Chưa kiểm" },
-        { to: "chưa-đạt", label: "Chưa đạt" }
-      ];
-      options.forEach(function(option) {
-        let style = "";
-        if (draft && draft.to === option.to) {
-          if (option.to === "đạt") style = "background:var(--accent);color:var(--accent-text);font-weight:600";
-          else if (option.to === "chưa-kiểm") style = "background:var(--warn);color:#1a1306;font-weight:600";
-          else style = "background:var(--err);color:#1d0b0b;font-weight:600";
-        }
-        html += '<button class="btn-tonal" type="button" data-act="verdict" data-id="' + esc(v.id) + '" data-to="' + esc(option.to) + '"' +
-          (style ? ' style="' + style + '"' : "") + '>' + esc(option.label) + '</button>';
-      });
-      html += '</div>';
-      if (draft) {
-        html += '<div style="margin-top:10px;display:flex;flex-direction:column;gap:6px">';
-        html += '<input class="text-input" id="v-evidence" aria-label="Bằng chứng" placeholder="Nhập evidence trước khi gửi..." value="' + esc(draft.evidence) + '">';
-        if (needsReason) {
-          html += '<input class="text-input" id="v-reason" aria-label="Lý do" placeholder="Nhập reason (bắt buộc cho ' + esc(draft.to) + ')" value="' + esc(draft.reason) + '">';
-        }
-        html += '<div style="display:flex;gap:6px">';
-        html += '<button class="btn-primary" type="button" data-act="send-verdict">Gửi: ' + esc(draft.to) + '</button>';
-        html += '<button class="btn-tonal" type="button" data-act="verdict-cancel">Huỷ</button>';
-        html += '</div>';
-        if (state.verdictError) html += '<div id="v-error" class="verdict-error">' + esc(state.verdictError) + '</div>';
-        html += '</div>';
+    if (locked && canEdit) {
+      html += renderUnlockControl(v);
+    } else if (!locked && canEdit) {
+      let openForm = "";
+      if (canEditResult && state.resultDraft && state.resultDraft.itemId === v.id) openForm = renderResultControl(v);
+      else if (state.definitionDraft && state.definitionDraft.itemId === v.id) openForm = renderDefinitionControl(v);
+      else if (state.deleteDraft && state.deleteDraft.itemId === v.id) openForm = renderDeleteControl(v);
+      if (openForm) {
+        html += openForm;
+      } else {
+        html += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:11px;align-items:flex-start">' +
+          (canEditResult ? renderResultControl(v) : "") + renderDefinitionControl(v) + renderDeleteControl(v) +
+          '</div>';
       }
     }
     html += '</div>';
+    return html;
+  }
+
+  function renderAddVerify(briefId) {
+    const draft = state.addVerifyDraft || { code: "", group: "agent", text: "", reason: "" };
+    let html = '<div class="block" style="margin-bottom:6px"><div class="nav-group-label">Thêm tiêu chí kiểm</div>';
+    html += '<div style="display:flex;flex-direction:column;gap:6px">';
+    html += '<input class="text-input" id="add-code" aria-label="Mã" placeholder="Mã: V3" value="' + esc(draft.code) + '">';
+    html += '<select class="text-input" id="add-group" aria-label="Nhóm">' +
+      '<option value="agent"' + (draft.group === "agent" ? " selected" : "") + '>agent</option>' +
+      '<option value="human"' + (draft.group === "human" ? " selected" : "") + '>human</option>' +
+      '</select>';
+    html += '<input class="text-input" id="add-text" aria-label="Nội dung" placeholder="Nội dung tiêu chí" value="' + esc(draft.text) + '">';
+    html += '<input class="text-input" id="add-reason" aria-label="Lý do thêm" placeholder="Nhập reason" value="' + esc(draft.reason) + '">';
+    html += '<div><button class="btn-primary" type="button" data-act="add-verify-save" data-id="' + esc(briefId) + '">Thêm tiêu chí</button></div>';
+    html += '</div></div>';
     return html;
   }
 
@@ -635,7 +743,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
           '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">' +
           '<div><div class="queue-title">' + esc(b.task) + '</div>' +
           '<div class="queue-desc">' + esc(b.why) + '</div>' +
-          '<div class="mono" style="font-size:11.5px;color:var(--text-muted)">' + esc(b.slug) + ' / ' + esc(fmtShort(b.updatedAt)) + '</div></div>' +
+          '<div class="mono" style="font-size:11.5px;color:var(--text-muted)">' + esc(projectName(b.projectId)) + ' / ' + esc(b.slug) + ' / ' + esc(fmtShort(b.updatedAt)) + '</div></div>' +
           '<span class="chip ' + chipCls(b.status) + '">' + esc(b.status) + '</span></div></button>';
       }).join("");
     }
@@ -653,10 +761,38 @@ export const PANEL_HTML = `<!DOCTYPE html>
       '</div></aside></div>';
   }
 
+  function renderBriefEditForm(brief) {
+    if (brief.status === "dropped") return "";
+    const draft = state.briefEditDraft || {
+      slug: brief.slug,
+      task: brief.task,
+      why: brief.why,
+      context: brief.context,
+      out: brief.out,
+      open: brief.open,
+      reason: ""
+    };
+    let html = '<div class="block" style="margin-top:6px"><div class="nav-group-label">Sửa brief</div>';
+    html += '<div style="display:flex;flex-direction:column;gap:6px">';
+    html += '<input class="text-input" id="brief-slug" aria-label="slug" placeholder="slug" value="' + esc(draft.slug) + '">';
+    html += '<input class="text-input" id="brief-task" aria-label="task" placeholder="task" value="' + esc(draft.task) + '">';
+    html += '<input class="text-input" id="brief-why" aria-label="why" placeholder="why" value="' + esc(draft.why) + '">';
+    html += '<input class="text-input" id="brief-context" aria-label="context" placeholder="context" value="' + esc(draft.context) + '">';
+    html += '<input class="text-input" id="brief-out" aria-label="out" placeholder="out" value="' + esc(draft.out) + '">';
+    html += '<input class="text-input" id="brief-open" aria-label="open" placeholder="open" value="' + esc(draft.open) + '">';
+    html += '<input class="text-input" id="brief-reason" aria-label="Lý do sửa brief" placeholder="Nhập reason" value="' + esc(draft.reason) + '">';
+    html += '<div style="display:flex;gap:6px">' +
+      '<button class="btn-primary" type="button" data-act="brief-edit-save" data-id="' + esc(brief.id) + '">Lưu brief</button>' +
+      '<button class="btn-tonal" type="button" data-act="brief-edit-cancel">Huỷ</button>' +
+      '</div></div></div>';
+    return html;
+  }
+
   function renderBriefInfo(brief) {
     let html = '<div class="kv-grid">';
     html += kvBlock("slug", monoText(brief.slug));
     html += kvBlock("status", esc(brief.status));
+    html += kvBlock("project", esc(projectName(brief.projectId)));
     html += kvBlock("context", esc(brief.context || "không có"));
     html += kvBlock("out", esc(brief.out || "không có"));
     html += kvBlock("open", esc(brief.open || "không có"));
@@ -666,6 +802,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
     html += kvBlock("id", monoText(brief.id));
     html += kvBlock("projectId", monoText(brief.projectId));
     html += '</div>';
+    html += renderBriefEditForm(brief);
     return html;
   }
 
@@ -676,11 +813,14 @@ export const PANEL_HTML = `<!DOCTYPE html>
     const runs = detail.runs || [];
     const journal = detail.journal || [];
     const allowVerdict = runs.some(function(r) { return !r.wrappedAt; });
+    const canEdit = brief.status !== "dropped";
+    const verifyOpts = { canEdit: canEdit, canEditResult: canEdit && allowVerdict };
     let body = "";
     if (state.briefTab === "verify") {
-      body = items.length
-        ? '<div class="stack">' + items.map(function(v) { return renderVerify(v, allowVerdict); }).join("") + '</div>'
+      const listHtml = items.length
+        ? '<div class="stack">' + items.map(function(v) { return renderVerify(v, verifyOpts); }).join("") + '</div>'
         : emptyBlock("Chưa có tiêu chí kiểm.");
+      body = (canEdit ? renderAddVerify(brief.id) : "") + listHtml;
     } else if (state.briefTab === "runs") {
       body = runs.length
         ? '<div class="stack">' + runs.map(function(r) {
@@ -701,7 +841,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
     return '<div class="layout"><main>' +
       headHtml({
         brand: "runemark / Chi tiết brief",
-        tags: tagChip(brief.slug) + tagChip(brief.status, chipCls(brief.status)),
+        tags: tagChip(projectName(brief.projectId)) + tagChip(brief.slug) + tagChip(brief.status, chipCls(brief.status)),
         times: timeItem("updatedAt", fmtShort(brief.updatedAt)) + timeItem("readyAt", brief.readyAt ? fmtShort(brief.readyAt) : "null"),
         title: brief.task,
         desc: brief.why
@@ -786,12 +926,14 @@ export const PANEL_HTML = `<!DOCTYPE html>
     const items = runData.verify || [];
     const runJournal = runData.journal || [];
     const sessions = runData.sessions || [];
-    const allowVerdict = !run.wrappedAt;
+    const runOpen = !run.wrappedAt;
+    const verifyOpts = { canEdit: runOpen, canEditResult: runOpen };
     let body = "";
     if (state.runTab === "verify") {
-      body = items.length
-        ? '<div class="stack">' + items.map(function(v) { return renderVerify(v, allowVerdict); }).join("") + '</div>'
+      const listHtml = items.length
+        ? '<div class="stack">' + items.map(function(v) { return renderVerify(v, verifyOpts); }).join("") + '</div>'
         : emptyBlock("Chưa có tiêu chí kiểm.");
+      body = (runOpen ? renderAddVerify(run.briefId) : "") + listHtml;
     } else if (state.runTab === "journal") {
       body = renderJournalSection(runJournal);
     } else {
@@ -850,32 +992,44 @@ export const PANEL_HTML = `<!DOCTYPE html>
 
   async function loadQueue() {
     state.error = null;
-    const data = await api("/api/state");
+    const results = await Promise.all([api("/api/state"), api("/api/projects")]);
+    const data = results[0];
     state.briefs = data.briefs || [];
+    state.projects = results[1].projects || [];
     state.detail = null;
     state.runData = null;
     state.screen = "queue";
     state.briefTab = "verify";
     state.runTab = "verify";
     state.journalFilter = "all";
-    state.verdictDraft = null;
-    state.verdictError = "";
-    state.declareEmpty = false;
+    resetDrafts();
     render();
     window.scrollTo(0, 0);
   }
 
   async function openBrief(id) {
     state.error = null;
-    const data = await api("/api/briefs/" + encodeURIComponent(id));
+    const results = await Promise.all([
+      api("/api/briefs/" + encodeURIComponent(id)),
+      api("/api/projects")
+    ]);
+    const data = results[0];
+    state.projects = results[1].projects || [];
     state.detail = data;
     state.runData = null;
     state.screen = "brief";
     state.briefTab = "verify";
     state.journalFilter = "all";
-    state.verdictDraft = null;
-    state.verdictError = "";
-    state.declareEmpty = false;
+    resetDrafts();
+    state.briefEditDraft = {
+      slug: data.brief.slug,
+      task: data.brief.task,
+      why: data.brief.why,
+      context: data.brief.context,
+      out: data.brief.out,
+      open: data.brief.open,
+      reason: ""
+    };
     render();
     window.scrollTo(0, 0);
   }
@@ -887,11 +1041,14 @@ export const PANEL_HTML = `<!DOCTYPE html>
     state.screen = "run";
     state.runTab = "verify";
     state.journalFilter = "all";
-    state.verdictDraft = null;
-    state.verdictError = "";
-    state.declareEmpty = false;
+    resetDrafts();
     render();
     window.scrollTo(0, 0);
+  }
+
+  async function reloadCurrent() {
+    if (state.screen === "run" && state.runData) await openRun(state.runData.run.id);
+    else if (state.detail) await openBrief(state.detail.brief.id);
   }
 
   async function approveBrief(id) {
@@ -909,8 +1066,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
   async function verifyItem(id, to, evidence, reason) {
     state.error = null;
     await api("/api/verify/" + encodeURIComponent(id), { method: "POST", body: { to: to, evidence: evidence, reason: reason } });
-    if (state.screen === "run" && state.runData) await openRun(state.runData.run.id);
-    else if (state.detail) await openBrief(state.detail.brief.id);
+    await reloadCurrent();
   }
 
   async function wrapRun(id, declareEmpty) {
@@ -946,32 +1102,116 @@ export const PANEL_HTML = `<!DOCTYPE html>
     }
   }
 
-  async function sendVerdict() {
-    const draft = state.verdictDraft;
-    if (!draft) return;
+  async function saveResult(id) {
+    const draft = state.resultDraft;
+    if (!draft || draft.itemId !== id) return;
+    const to = (draft.to || "").trim();
     const evidence = (draft.evidence || "").trim();
     const reason = (draft.reason || "").trim();
-    const needsReason = draft.to === "chưa-kiểm" || draft.to === "chưa-đạt";
-    if (!evidence) {
-      state.verdictError = "Cần nhập evidence trước khi gửi.";
-      render();
-      const input = document.getElementById("v-evidence");
-      if (input) input.focus();
+    if (!to) { handleError(new Error("Chọn trạng thái đích.")); return; }
+    if (!reason) { handleError(new Error("Cần nhập reason.")); return; }
+    if ((to === "đạt" || to === "chưa-đạt") && !evidence) {
+      handleError(new Error("Cần nhập evidence."));
       return;
     }
-    if (needsReason && !reason) {
-      state.verdictError = "Cần nhập reason cho " + draft.to + ".";
-      render();
-      const input = document.getElementById("v-reason");
-      if (input) input.focus();
-      return;
-    }
-    state.verdictError = "";
-    state.verdictDraft = null;
+    state.error = null;
     try {
-      await verifyItem(draft.itemId, draft.to, evidence, reason);
+      await verifyItem(id, to, evidence, reason);
     } catch (error) {
-      state.verdictDraft = draft;
+      handleError(error);
+    }
+  }
+
+  async function saveUnlock(id) {
+    const draft = state.unlockDraft;
+    if (!draft || draft.itemId !== id) return;
+    const reason = (draft.reason || "").trim();
+    if (!reason) { handleError(new Error("Cần nhập reason.")); return; }
+    state.error = null;
+    try {
+      await api("/api/verify/" + encodeURIComponent(id) + "/unlock", { method: "POST", body: { reason: reason } });
+      await reloadCurrent();
+    } catch (error) {
+      handleError(error);
+    }
+  }
+
+  async function saveDefinition(id) {
+    const draft = state.definitionDraft;
+    if (!draft || draft.itemId !== id) return;
+    const text = (draft.text || "").trim();
+    const group = draft.group === "human" ? "human" : "agent";
+    const reason = (draft.reason || "").trim();
+    if (!text) { handleError(new Error("Cần nhập text.")); return; }
+    if (!reason) { handleError(new Error("Cần nhập reason.")); return; }
+    state.error = null;
+    try {
+      await api("/api/verify/" + encodeURIComponent(id) + "/edit", {
+        method: "POST",
+        body: { text: text, group: group, reason: reason }
+      });
+      await reloadCurrent();
+    } catch (error) {
+      handleError(error);
+    }
+  }
+
+  async function saveDelete(id) {
+    const draft = state.deleteDraft;
+    if (!draft || draft.itemId !== id) return;
+    const reason = (draft.reason || "").trim();
+    if (!reason) { handleError(new Error("Cần nhập reason.")); return; }
+    state.error = null;
+    try {
+      await api("/api/verify/" + encodeURIComponent(id), { method: "DELETE", body: { reason: reason } });
+      await reloadCurrent();
+    } catch (error) {
+      handleError(error);
+    }
+  }
+
+  async function saveAddVerify(briefId) {
+    const draft = state.addVerifyDraft || {};
+    const code = (draft.code || "").trim();
+    const group = draft.group === "human" ? "human" : "agent";
+    const text = (draft.text || "").trim();
+    const reason = (draft.reason || "").trim();
+    if (!code) { handleError(new Error("Cần nhập mã tiêu chí.")); return; }
+    if (!text) { handleError(new Error("Cần nhập nội dung tiêu chí.")); return; }
+    if (!reason) { handleError(new Error("Cần nhập reason.")); return; }
+    state.error = null;
+    try {
+      await api("/api/briefs/" + encodeURIComponent(briefId) + "/verify", {
+        method: "POST",
+        body: { code: code, group: group, text: text, reason: reason }
+      });
+      await reloadCurrent();
+    } catch (error) {
+      handleError(error);
+    }
+  }
+
+  async function saveBriefEdit(id) {
+    const draft = state.briefEditDraft;
+    if (!draft) return;
+    const reason = (draft.reason || "").trim();
+    if (!reason) { handleError(new Error("Cần nhập reason.")); return; }
+    state.error = null;
+    try {
+      await api("/api/briefs/" + encodeURIComponent(id) + "/edit", {
+        method: "POST",
+        body: {
+          slug: draft.slug || "",
+          task: draft.task || "",
+          why: draft.why || "",
+          context: draft.context || "",
+          out: draft.out || "",
+          open: draft.open || "",
+          reason: reason
+        }
+      });
+      await openBrief(id);
+    } catch (error) {
       handleError(error);
     }
   }
@@ -994,11 +1234,9 @@ export const PANEL_HTML = `<!DOCTYPE html>
       openBrief(id).catch(function(error) { handleError(error); });
     } else if (act === "brief-tab") {
       state.briefTab = target.getAttribute("data-tab") || "verify";
-      state.verdictError = "";
       render();
     } else if (act === "run-tab") {
       state.runTab = target.getAttribute("data-tab") || "verify";
-      state.verdictError = "";
       render();
     } else if (act === "journal-filter") {
       state.journalFilter = target.getAttribute("data-filter") || "all";
@@ -1007,23 +1245,61 @@ export const PANEL_HTML = `<!DOCTYPE html>
       approveBrief(id).catch(function(error) { handleError(error); });
     } else if (act === "drop") {
       dropBrief(id).catch(function(error) { handleError(error); });
-    } else if (act === "verdict") {
-      state.verdictDraft = {
-        itemId: id,
-        to: target.getAttribute("data-to") || "",
-        evidence: "",
-        reason: ""
-      };
-      state.verdictError = "";
+    } else if (act === "result-open") {
+      const item = findVerifyItem(id);
+      if (!item) return;
+      const allowed = HUMAN_TRANSITIONS[item.state] || [];
+      state.resultDraft = { itemId: id, to: allowed[0] || "", evidence: "", reason: "" };
       render();
-      const input = document.getElementById("v-evidence");
-      if (input) input.focus();
-    } else if (act === "verdict-cancel") {
-      state.verdictDraft = null;
-      state.verdictError = "";
+    } else if (act === "result-cancel") {
+      state.resultDraft = null;
       render();
-    } else if (act === "send-verdict") {
-      sendVerdict();
+    } else if (act === "result-save") {
+      saveResult(id);
+    } else if (act === "unlock-open") {
+      state.unlockDraft = { itemId: id, reason: "" };
+      render();
+    } else if (act === "unlock-cancel") {
+      state.unlockDraft = null;
+      render();
+    } else if (act === "unlock-save") {
+      saveUnlock(id);
+    } else if (act === "definition-open") {
+      const item = findVerifyItem(id);
+      if (!item) return;
+      state.definitionDraft = { itemId: id, text: item.text, group: item.group, reason: "" };
+      render();
+    } else if (act === "definition-cancel") {
+      state.definitionDraft = null;
+      render();
+    } else if (act === "definition-save") {
+      saveDefinition(id);
+    } else if (act === "delete-open") {
+      state.deleteDraft = { itemId: id, reason: "" };
+      render();
+    } else if (act === "delete-cancel") {
+      state.deleteDraft = null;
+      render();
+    } else if (act === "delete-save") {
+      saveDelete(id);
+    } else if (act === "add-verify-save") {
+      saveAddVerify(id);
+    } else if (act === "brief-edit-save") {
+      saveBriefEdit(id);
+    } else if (act === "brief-edit-cancel") {
+      if (state.detail && state.detail.brief) {
+        const brief = state.detail.brief;
+        state.briefEditDraft = {
+          slug: brief.slug,
+          task: brief.task,
+          why: brief.why,
+          context: brief.context,
+          out: brief.out,
+          open: brief.open,
+          reason: ""
+        };
+      }
+      render();
     } else if (act === "wrap") {
       wrapRun(id, state.declareEmpty).catch(function(error) { handleError(error, "Lỗi đóng run"); });
     }
@@ -1034,26 +1310,48 @@ export const PANEL_HTML = `<!DOCTYPE html>
     if (!el || !el.id) return;
     if (el.id === "token-input") {
       state.tokenInput = el.value;
-    } else if (el.id === "v-evidence" && state.verdictDraft) {
-      state.verdictDraft.evidence = el.value;
-      if (state.verdictError) {
-        state.verdictError = "";
-        const err = document.getElementById("v-error");
-        if (err) err.textContent = "";
-      }
-    } else if (el.id === "v-reason" && state.verdictDraft) {
-      state.verdictDraft.reason = el.value;
-      if (state.verdictError) {
-        state.verdictError = "";
-        const err = document.getElementById("v-error");
-        if (err) err.textContent = "";
-      }
+    }
+    if (state.resultDraft) {
+      if (el.id === "result-evidence") state.resultDraft.evidence = el.value;
+      if (el.id === "result-reason") state.resultDraft.reason = el.value;
+    }
+    if (state.unlockDraft && el.id === "unlock-reason") {
+      state.unlockDraft.reason = el.value;
+    }
+    if (state.definitionDraft) {
+      if (el.id === "definition-text") state.definitionDraft.text = el.value;
+      if (el.id === "definition-reason") state.definitionDraft.reason = el.value;
+    }
+    if (state.deleteDraft && el.id === "delete-reason") {
+      state.deleteDraft.reason = el.value;
+    }
+    if (state.addVerifyDraft) {
+      if (el.id === "add-code") state.addVerifyDraft.code = el.value;
+      if (el.id === "add-text") state.addVerifyDraft.text = el.value;
+      if (el.id === "add-reason") state.addVerifyDraft.reason = el.value;
+    }
+    if (state.briefEditDraft) {
+      if (el.id === "brief-slug") state.briefEditDraft.slug = el.value;
+      if (el.id === "brief-task") state.briefEditDraft.task = el.value;
+      if (el.id === "brief-why") state.briefEditDraft.why = el.value;
+      if (el.id === "brief-context") state.briefEditDraft.context = el.value;
+      if (el.id === "brief-out") state.briefEditDraft.out = el.value;
+      if (el.id === "brief-open") state.briefEditDraft.open = el.value;
+      if (el.id === "brief-reason") state.briefEditDraft.reason = el.value;
     }
   });
 
   document.addEventListener("change", function(event) {
-    if (event.target && event.target.id === "declare-empty") {
-      state.declareEmpty = event.target.checked;
+    const el = event.target;
+    if (!el || !el.id) return;
+    if (el.id === "declare-empty") {
+      state.declareEmpty = el.checked;
+    } else if (el.id === "result-to" && state.resultDraft) {
+      state.resultDraft.to = el.value;
+    } else if (el.id === "definition-group" && state.definitionDraft) {
+      state.definitionDraft.group = el.value;
+    } else if (el.id === "add-group" && state.addVerifyDraft) {
+      state.addVerifyDraft.group = el.value;
     }
   });
 
