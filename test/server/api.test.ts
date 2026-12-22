@@ -193,6 +193,7 @@ describe("http api", () => {
       });
       expect(agentUnlock.ok).toBe(false);
       expect(agentUnlock.code).toBe("human_only");
+      expect(agentUnlock.message).toContain("deliberate human-only barrier");
 
       const unlocked = await post(`/api/verify/${verify.item.id}/unlock`, humanHeaders, {
         reason: "retry is allowed",
@@ -311,6 +312,7 @@ describe("http api", () => {
       });
       expect(agentEdit.ok).toBe(false);
       expect(agentEdit.code).toBe("human_only");
+      expect(agentEdit.message).toContain("deliberate human-only barrier");
 
       const editMissing = await post(`/api/verify/${added.item.id}/edit`, humanHeaders, {
         text: "changed",

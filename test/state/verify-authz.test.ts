@@ -9,9 +9,15 @@ describe("verify authorization", () => {
     startRun(db, brief.id, human);
     const item = listVerifyByBrief(db, brief.id)[0];
 
-    expect(() => transitionVerify(db, item.id, "đạt", { evidence: "agent says ok" }, agent)).toThrow(
-      "human",
-    );
+    let error: unknown;
+    try {
+      transitionVerify(db, item.id, "đạt", { evidence: "agent says ok" }, agent);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("human");
+    expect((error as Error).message).toContain("deliberate human-only barrier");
   });
 
   it("AC-7 lets the agent present and the human close a human item", () => {
