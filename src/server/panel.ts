@@ -800,7 +800,6 @@ export const PANEL_HTML = `<!DOCTYPE html>
     html += kvBlock("updatedAt", esc(fmtFull(brief.updatedAt)));
     html += kvBlock("readyAt", brief.readyAt ? esc(fmtFull(brief.readyAt)) : "null");
     html += kvBlock("id", monoText(brief.id));
-    html += kvBlock("projectId", monoText(brief.projectId));
     html += '</div>';
     html += renderBriefEditForm(brief);
     return html;

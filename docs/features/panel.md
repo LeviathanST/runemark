@@ -58,7 +58,7 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 - Tab `Tiêu chí` (`verify`): danh sách verify item theo thứ tự `code` tăng dần. Mỗi item hiện `code`, `text`, `group`, chip `state`, `updatedAt`, `evidence`, `reason`, badge khóa khi `lockedAt` khác null.
 - Tab `Lượt chạy` (`runs`): card run gồm `attempt`, `branch`, `id`, `startedAt`, nhãn outcome; bấm card mở màn chi tiết run.
 - Tab `Quyết định` (`journal`): bộ lọc `Tất cả`, `Quyết định`, `Hành động`, `Lỗi` kèm số đếm; mỗi card hiện chip `type`, chip `origin`, thời gian, tiêu đề, `why`, `rejected`, `evidence`, `refs`, `stale`.
-- Tab `Thông tin brief` (`info`): hiện `slug`, `status`, tên project, `projectId`, `context`, `out`, `open`, `createdAt`, `updatedAt`, `readyAt`, `id`; có form sửa brief.
+- Tab `Thông tin brief` (`info`): hiện `slug`, `status`, tên project, `context`, `out`, `open`, `createdAt`, `updatedAt`, `readyAt`, `id`; có form sửa brief.
 - Sidebar gồm tab có số đếm và các nút `Duyệt brief` khi brief `draft`, `Bỏ brief`, `Về hàng đợi`.
 
 ### Màn chi tiết run
