@@ -16,7 +16,7 @@ runemark setup
 runemark doctor
 ```
 
-`setup` is idempotent. It creates human and agent tokens with mode 0600, links the `work` skill and OpenCode plugin, adds the global `AGENTS.md` trigger, registers MCP `runemark`, and installs the `runemark.service` user service. Use `--dry-run`, `--no-service`, or `--no-opencode` to inspect or skip parts.
+`setup` is idempotent. It creates human and agent tokens with mode 0600, links the `work` skill and OpenCode plugin, adds the global `AGENTS.md` trigger, registers MCP `runemark`, and installs the `runemark.service` user service. Use `--dry-run`, `--no-service`, or `--no-opencode` to inspect or skip parts. In a terminal, `setup` and `doctor` render an OpenTUI screen; use `--plain` or `--json` for scripts.
 
 ## Use
 

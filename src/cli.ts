@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { readFileSync } from "node:fs";
 import { humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.ts";
 import { startServer } from "./server/http.ts";
 import { doctorRunemark, setupRunemark } from "./install.ts";
@@ -32,6 +33,89 @@ function flags(args: string[]): Record<string, string | boolean> {
     }
   }
   return result;
+}
+
+const useColor = Boolean(process.stdout.isTTY && !process.env.NO_COLOR);
+const paint = (code: string, value: string): string => (useColor ? `\x1b[${code}m${value}\x1b[0m` : value);
+const green = (value: string): string => paint("32", value);
+const yellow = (value: string): string => paint("33", value);
+const red = (value: string): string => paint("31", value);
+const dim = (value: string): string => paint("2", value);
+
+function statusLine(ok: boolean, status: string, label: string, detail: string): string {
+  const icon = status === "failed" ? red("✗") : status === "skipped" ? yellow("○") : ok ? green("✓") : red("✗");
+  const statusText = status === "failed" ? red(status) : status === "skipped" ? yellow(status) : green(status);
+  return `${icon} ${statusText.padEnd(useColor ? 18 : 9)} ${label}${detail ? dim(` - ${detail}`) : ""}`;
+}
+
+function printSetup(result: ReturnType<typeof setupRunemark>): void {
+  console.log(paint("1", "runemark setup") + (result.dryRun ? dim(" (dry-run)") : ""));
+  for (const action of result.actions) {
+    console.log(statusLine(action.status !== "failed", action.status, action.name, action.detail));
+  }
+  if (!result.ok) console.log(red("✗ setup finished with errors"));
+  else if (result.dryRun) console.log(green("✓ dry-run complete"));
+  else {
+    console.log(green("✓ setup complete"));
+    console.log(`Panel: ${process.env.RUNEMARK_URL ?? "http://127.0.0.1:7878"}`);
+    console.log(`Human token: ${humanTokenPath()}`);
+  }
+}
+
+function printDoctor(result: Awaited<ReturnType<typeof doctorRunemark>>): void {
+  console.log(paint("1", "runemark doctor"));
+  for (const check of result.checks) {
+    console.log(`${check.ok ? green("✓") : red("✗")} ${check.name}${check.detail ? dim(` - ${check.detail}`) : ""}`);
+  }
+  const passed = result.checks.filter((check) => check.ok).length;
+  console.log(result.ok ? green(`✓ ${passed}/${result.checks.length} checks passed`) : red(`✗ ${passed}/${result.checks.length} checks failed`));
+}
+
+function version(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version?: string };
+    return pkg.version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
+function printHelp(): void {
+  const line = (command: string, text: string): string => `  ${green(command.padEnd(24))} ${dim(text)}`;
+  console.log(`${paint("1", "RUNEMARK")} ${dim(`v${version()}`)}`);
+  console.log(dim("brief queue and decision journal for coding agents"));
+  console.log("");
+  console.log(paint("1", "WORKFLOW"));
+  console.log(line("open [seed]", "start briefing or continue/start a run"));
+  console.log(line("setup [--dry-run]", "install tokens, OpenCode integration and service"));
+  console.log(line("doctor", "check database, tokens, server and integration"));
+  console.log(line("serve", "run the HTTP server and web panel"));
+  console.log(line("mcp", "run the stdio MCP server"));
+  console.log("");
+  console.log(paint("1", "HUMAN STORE"));
+  console.log(line("brief list|show|create", "read or create briefs"));
+  console.log(line("brief approve|drop", "gate actions on a brief"));
+  console.log(line("run start|list|get", "open and inspect runs"));
+  console.log(line("verify <id> <to>", "update a verify item"));
+  console.log(line("wrap <runId>", "close a run"));
+  console.log(line("journal add", "append a human journal entry"));
+  console.log("");
+  console.log(paint("1", "OPTIONS"));
+  console.log(line("--json", "machine-readable output for setup/doctor"));
+  console.log(line("--plain", "disable the OpenTUI screen"));
+  console.log("");
+  console.log(dim("Run `runemark help` for this screen."));
+}
+
+function shouldUseTui(options: Record<string, string | boolean>): boolean {
+  return Boolean(
+    process.stdout.isTTY &&
+      process.stdin.isTTY &&
+      !options.json &&
+      !options.plain &&
+      process.env.RUNEMARK_TUI !== "0" &&
+      !process.env.CI,
+  );
 }
 
 function parseArgs(args: string[]): {
@@ -83,6 +167,15 @@ async function main(): Promise<void> {
   const [command, sub, ...rest] = process.argv.slice(2);
   const options = flags(rest);
 
+  if (!command || command === "help" || command === "--help" || command === "-h") {
+    printHelp();
+    return;
+  }
+  if (command === "--version" || command === "-v") {
+    console.log(version());
+    return;
+  }
+
   if (command === "mcp") {
     if (!process.env.RUNEMARK_TOKEN) {
       const agent = readAgentToken();
@@ -99,14 +192,31 @@ async function main(): Promise<void> {
       noService: Boolean(parsed.options["no-service"]),
       noOpencode: Boolean(parsed.options["no-opencode"]),
     });
-    out(result);
+    if (parsed.options.json) out(result);
+    else if (shouldUseTui(parsed.options)) {
+      try {
+        const { showSetupTui } = await import("./tui.ts");
+        await showSetupTui(result);
+      } catch {
+        printSetup(result);
+      }
+    } else printSetup(result);
     if (!result.ok) process.exitCode = 1;
     return;
   }
 
   if (command === "doctor") {
+    const parsed = parseArgs(process.argv.slice(3));
     const result = await doctorRunemark();
-    out(result);
+    if (parsed.options.json) out(result);
+    else if (shouldUseTui(parsed.options)) {
+      try {
+        const { showDoctorTui } = await import("./tui.ts");
+        await showDoctorTui(result);
+      } catch {
+        printDoctor(result);
+      }
+    } else printDoctor(result);
     if (!result.ok) process.exitCode = 1;
     return;
   }
@@ -268,7 +378,9 @@ async function main(): Promise<void> {
     return;
   }
 
-  throw new Error(`unknown command: ${process.argv.slice(2).join(" ")}`);
+  console.error(red(`✗ unknown command: ${process.argv.slice(2).join(" ")}`));
+  console.error(dim("Run `runemark help` to list commands."));
+  process.exitCode = 1;
 }
 
 main().catch(fail);

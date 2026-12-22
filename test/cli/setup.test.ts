@@ -28,11 +28,16 @@ describe("runemark setup", () => {
       RUNEMARK_DB: join(home, "data/runemark.db"),
     };
     try {
-      const first = runCli(["setup", "--no-service", "--no-opencode"], env);
+      const first = runCli(["setup", "--json", "--no-service", "--no-opencode"], env);
       expect(first.exit).toBe(0);
       const firstResult = JSON.parse(first.stdout) as { ok: boolean; actions: { status: string }[] };
       expect(firstResult.ok).toBe(true);
       expect(firstResult.actions.some((action) => action.status === "created")).toBe(true);
+
+      const pretty = runCli(["setup", "--dry-run", "--no-service", "--no-opencode"], env);
+      expect(pretty.exit).toBe(0);
+      expect(pretty.stdout).toContain("✓");
+      expect(pretty.stdout).toContain("runemark setup");
 
       const human = join(home, "data/human.token");
       const agent = join(home, "data/agent.token");
@@ -49,7 +54,7 @@ describe("runemark setup", () => {
       const agents = join(home, ".config/opencode/AGENTS.md");
       expect(readFileSync(agents, "utf8")).toContain("Runemark context block");
 
-      const second = runCli(["setup", "--no-service", "--no-opencode"], env);
+      const second = runCli(["setup", "--json", "--no-service", "--no-opencode"], env);
       expect(second.exit).toBe(0);
       const secondResult = JSON.parse(second.stdout) as { ok: boolean; actions: { status: string }[] };
       expect(secondResult.ok).toBe(true);

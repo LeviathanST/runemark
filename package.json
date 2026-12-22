@@ -1,6 +1,6 @@
 {
   "name": "@leviathanst/runemark",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A brief queue and decision journal for AI coding agents.",
   "license": "MIT",
   "type": "module",
@@ -19,5 +19,8 @@
     "test": "bun test",
     "cli": "bun src/cli.ts",
     "mcp": "bun src/mcp/server.ts"
+  },
+  "dependencies": {
+    "@opentui/core": "0.9.19"
   }
 }
