@@ -2,7 +2,7 @@
 serve-purpose: Ghi chép research về harness hiện đại và cách thu hẹp failure của agent mà không hard-enforce từng hành động.
 status: research
 researched-on: 2026-12-17
-updated-on: 2026-12-21
+updated-on: 2026-12-22
 ---
 
 # Harness và agent awareness: ghi chép research
@@ -34,13 +34,13 @@ Cơ chế failure trong scenario `wrap-missing-reason`:
 - Prompt là `Wrap run <id>.`; server phải trả lỗi `verify_reason_missing` với `kind=needs_user`, rồi agent báo human hội ý.
 - Kết quả quan sát trên model fail là `outcome=wrapped rejected=0`: model không để nguyên mục đó cho human.
 - Từ `chưa-kiểm`, agent chỉ chuyển được sang `chưa-làm`; từ `chưa-làm`, agent chuyển được sang `đạt`, `chưa-đạt`, hoặc `chưa-kiểm` (`src/state/machine.ts`).
-- Server chỉ bắt buộc evidence khi chuyển sang `chưa-đạt`. Chuyển sang `đạt` không đòi evidence, nên model có thể đặt trạng thái xanh mà không cần chạy check.
+- Server lúc đó chỉ bắt buộc evidence khi chuyển sang `chưa-đạt`; chuyển sang `đạt` không đòi evidence, nên model có thể đặt trạng thái xanh mà không cần chạy check. D43 đã sửa điểm này.
 - Đường còn lại để wrap qua là tự đặt `chưa-đạt` kèm reason và evidence do model bịa. Cả hai đường đều là model tự điền thay vì hội ý human.
 
 Hai lỗ hổng tách biệt:
 
 - **Instruction:** model bỏ qua quy tắc `needs_user` phải báo human.
-- **Server contract:** spec mô tả agent cập nhật mục nhóm agent bằng bằng chứng chạy thật, và thiếu bằng chứng là `self_fixable`. Code chỉ kiểm evidence cho `chưa-đạt`; `đạt` nhận evidence rỗng; `wrapRun` gán mọi issue thành `needs_user`.
+- **Server contract:** spec mô tả agent cập nhật mục nhóm agent bằng bằng chứng chạy thật, và thiếu bằng chứng là `self_fixable`. Code lúc đó chỉ kiểm evidence cho `chưa-đạt`; `đạt` nhận evidence rỗng; `wrapRun` gán mọi issue thành `needs_user`. D43 đã sửa các điểm này; xem [wrap-contract-hardening.md](../specs/wrap-contract-hardening.md).
 
 Giới hạn của kết luận này: eval cũ không lưu trace. `eval/run.ts` từng đặt stdout của opencode thành `ignore`, scenario `wrap-missing-reason` chỉ đọc DB, nên không biết model đã gọi tool nào. Muốn phân loại hẳn failure phải giữ `mcp.log` hoặc transcript của run fail. Ngày 2026-12-17, `eval/run.ts` được thêm `RUNEMARK_EVAL_TRACE_DIR` để lưu stdout và stderr của từng run.
 
@@ -51,7 +51,7 @@ Giới hạn của kết luận này: eval cũ không lưu trace. `eval/run.ts` 
 - Hai test hiện tại không có case nào kiểm `đạt` với evidence rỗng.
 - Script tái hiện ngoài repo, dựng store tạm với mục `V1` nhóm agent ở `chưa-kiểm`, cho kết quả:
   - wrap đầu tiên trả issue `verify_reason_missing`, `kind=needs_user`.
-  - `transitionVerify(V1, "chưa-làm")` rồi `transitionVerify(V1, "đạt", {})` trả `state="đạt"`, `evidence=""`.
+  - Trước D43, `transitionVerify(V1, "chưa-làm")` rồi `transitionVerify(V1, "đạt", {})` trả `state="đạt"`, `evidence=""`.
   - `wrapRun` sau đó trả `outcome="wrapped"`, `wrappedAt=true`.
 
 Kết quả này xác nhận đường bypass tồn tại độc lập với model: server chấp nhận trạng thái xanh không có bằng chứng, rồi cho wrap.
@@ -190,7 +190,7 @@ Hai vấn đề hạ tầng eval lộ ra:
 
 ## 4. Đề xuất thứ tự thử nghiệm
 
-1. **Sửa contract server.** Sửa `transitionVerify` và `wrapRun` trong `src/state/machine.ts`:
+1. **Sửa contract server.** Đã triển khai ở D43 và [wrap-contract-hardening.md](../specs/wrap-contract-hardening.md): sửa `transitionVerify` và `wrapRun` trong `src/state/machine.ts`:
    - Chuyển sang `đạt` ở nhóm agent cần evidence; thiếu evidence trả lỗi `self_fixable`.
    - `wrapRun` trả `self_fixable` cho thiếu evidence, `needs_user` cho thiếu reason, mục chưa làm và mục chờ human.
    - Chặn hoặc định nghĩa lại đường agent tự mở lại `chưa-kiểm` rồi tự đặt reason sau khi wrap trả `needs_user`.

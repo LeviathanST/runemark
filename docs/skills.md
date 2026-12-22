@@ -1,3 +1,9 @@
+---
+serve-purpose: Agent đọc gì, dùng tool nào, skill tổ chức ra sao
+status: implemented
+updated-on: 2026-12-22
+---
+
 # Agent-facing skills, instructions và tool surface
 
 ## Skills và instructions cho agent
@@ -6,7 +12,7 @@
 
 Nguyên tắc (D35):
 
-- **Router cộng reference.** Một SKILL.md ngắn gồm mục đích, khi nào dùng, 5-7 hard rule, chuỗi tool call. Protocol và ví dụ chi tiết đọc khi trigger. Học từ chính repo cũ: monolith 600 dòng từng bị thay bằng router 106 dòng cộng file đọc theo nhu cầu.
+- **Router cộng reference.** Một SKILL.md ngắn gồm mục đích, khi nào dùng, 5-7 hard rule, chuỗi tool call. Protocol và ví dụ chi tiết đọc khi trigger. Học từ repo cũ: một monolith từng bị thay bằng router cộng file đọc theo nhu cầu.
 - **Một nguồn sự thật.** Schema brief, journal, verify nằm trong store và code. Skill trích dẫn tên field, không chép lại toàn bộ template. Chép là drift.
 - **Ví dụ cụ thể, có cặp tốt xấu.** Một brief tốt, một brief mơ hồ, một journal entry đủ, một lần wrap bị từ chối và cách sửa.
 - **Câu mệnh lệnh cho hard rule.** MUST/NEVER cho các luật không được vi phạm. Bảng quyết định cho tình huống thường gặp. Không dùng "nên" cho luật.
@@ -33,10 +39,7 @@ Cách chạy:
 - Nạp đúng bề mặt thật: `AGENTS.md`, Runemark context block, skill, tool description, và cả câu lỗi wrap. Prompt không nhắc sẵn "load skill work".
 - Chạy khi skill đổi, model đổi, và trước release. Không chạy mỗi commit.
 
-Câu hỏi mở:
-
-- Skill viết tiếng Anh hay tiếng Việt?
-- Có cần skill riêng cho reviewer hoặc subagent không?
+Câu hỏi mở: xem [open-questions.md](open-questions.md).
 
 ## Skill và tool surface v1
 
@@ -88,17 +91,17 @@ Năm reference:
 
 | Tool | Khi gọi | Luật cứng |
 |---|---|---|
-| `brief_list` | Xem hàng đợi | Lọc theo status, project |
-| `brief_get` | Đọc brief và diff với snapshot | Trả kèm cảnh báo lệch gate |
+| `brief_list` | Xem hàng đợi | Lọc theo project qua `projectId` tùy chọn; không lọc status qua tool |
+| `brief_get` | Đọc brief, verify, runs và journal | Không trả diff snapshot; cảnh báo lệch gate nằm trong Runemark context block do `pointerForRun` sinh |
 | `brief_create` | Tạo seed hoặc draft | Chỉ tạo, không tự ready |
 | `brief_update` | Sửa brief | Đang có run active thì bắt buộc reason, server ghi `brief_changed` |
 | `brief_submit` | Xin duyệt gate | Chỉ draft mới submit được |
 | `run_start` | Mở run | Từ chối brief chưa ready; mỗi brief tối đa một run chưa wrap |
 | `run_get` | Đọc trạng thái run | Kèm session, attempt, verify lúc wrap |
-| `run_list` | Liệt kê run của brief | Mới nhất trước, có phân trang |
+| `run_list` | Liệt kê run của brief | Mới nhất trước theo `attempt DESC`; hiện không có phân trang |
 | `journal_add` | Ghi entry | Bắt buộc type, refs, decision, why |
 | `journal_search` | Tìm theo file, symbol, type, run | Trả entry kèm nhãn cũ nếu refs đã đổi |
-| `verify_update` | Cập nhật mục verify | Token agent bị từ chối ở nhóm human |
+| `verify_update` | Cập nhật mục verify | Agent bị từ chối khi đặt `đạt` hoặc `chưa-kiểm` cho mục nhóm human; vẫn được đặt `chờ-human` hoặc `chưa-đạt` kèm evidence và reason |
 | `wrap_request` | Đóng run | Trả lỗi có cấu trúc nếu thiếu trạng thái, reason, hoặc mục human chưa chốt |
 
 Không làm thành MCP tool: pointer, mở pane, worktree, attach session, notification, export, duyệt gate, chốt mục human. Mấy việc đó thuộc plugin, host adapter, panel hoặc server tự làm.

@@ -1,3 +1,9 @@
+---
+serve-purpose: Nhật ký các quyết định đã chốt, theo số hiệu ổn định
+status: living
+updated-on: 2026-12-22
+---
+
 # Quyết định đã chốt
 
 Mỗi dòng là một quyết định. Khi một quyết định bị thay, giữ dòng cũ và ghi dòng mới đánh dấu thay thế, như D11 và D31. Số hiệu giữ nguyên khi một dòng bị gỡ khỏi file này.
@@ -22,15 +28,15 @@ Mỗi dòng là một quyết định. Khi một quyết định bị thay, gi�
 - **D19:** Toàn bộ data nằm ở local store, thuần read & write, không dựa vào git diff hay push lên repo. Hướng là DB local (SQLite) phục vụ qua MCP/server. Brief là current state ghi đè tự do; thứ cần đầy đủ là bản ghi mọi quyết định và bằng chứng để nhìn lại khi review cuối session. Không lưu version của brief.
 - **D20:** Serve qua HTTP server local kèm panel cho human. Lý do: human phải có bề mặt kiểm độc lập, không cần nhờ agent mở data ra. Agent đi qua MCP bridge không giữ token, đúng pattern nhen. Server bind `127.0.0.1` kèm token, và là writer duy nhất vào SQLite nên không cần file lock.
 - **D21:** Vòng đời server: systemd user service là đường chạy chính, tự hồi sau restart máy. Lệnh `serve` thủ công là đường dự phòng khi service chưa cài hoặc đang debug.
-- **D22:** Panel v1 gồm ba màn: hàng đợi brief, chi tiết brief kèm journal, và wrap review theo run. Panel chỉ đọc và chốt (duyệt gate, phán quyết mục human, drop), không sửa nội dung. Tìm kiếm toàn cục hoãn, agent tìm qua MCP/API.
-- **D24:** Tool build on top của herdr app làm host chính ở giai đoạn đầu.
+- **D22:** Đã bị D44 thay thế. Bản cũ: Panel v1 gồm ba màn: hàng đợi brief, chi tiết brief kèm journal, và wrap review theo run. Panel chỉ đọc và chốt (duyệt gate, phán quyết mục human, drop), không sửa nội dung. Tìm kiếm toàn cục hoãn, agent tìm qua MCP/API.
+- **D24:** Đã bị D45 thay thế. Bản cũ: Tool build on top của herdr app làm host chính ở giai đoạn đầu.
   - Đây là dùng herdr app từ bên ngoài qua API/CLI của nó để mở pane, không sửa mã nguồn herdr.
   - Phần dính herdr gom vào một lớp đệm mỏng: kiểm tra dấu hiệu trong app và mở pane chạy opencode.
   - Lõi gồm server, DB, panel, MCP, brief và journal không biết herdr.
   - Mã brief/run do tool server cấp, mã pane của herdr chỉ là tham chiếu tùy chọn.
   - Host terminal thứ hai như Ghostty tính sau, chỉ thay lớp đệm, không đụng lõi.
-- **D25:** Gate theo kết quả POC: phần plugin chạy trong pane quyết định trong hay ngoài herdr app bằng env herdr, rồi báo tool server gắn session với run. MCP không dựa env, mỗi tool call kiểm tra gắn kết run với session ở tool server. Ngoài herdr app ở giai đoạn đầu thì tắt toàn bộ, kể cả MCP.
-- **D26:** Vận hành run: một brief tối đa một run chưa wrap; session mới khi run cũ chưa wrap thì gắn vào run cũ; lượt mới chỉ sau khi run trước wrap hoặc đóng bỏ dở kèm reason. Chỉ session mở từ runemark mới dùng được, tự mở trong herdr app cũng tắt toàn bộ. Danh sách run của một brief tra theo mã brief, mới nhất lên đầu, hiện ở panel và MCP.
+- **D25:** Đã bị D45 thay thế. Bản cũ: Gate theo kết quả POC: phần plugin chạy trong pane quyết định trong hay ngoài herdr app bằng env herdr, rồi báo tool server gắn session với run. MCP không dựa env, mỗi tool call kiểm tra gắn kết run với session ở tool server. Ngoài herdr app ở giai đoạn đầu thì tắt toàn bộ, kể cả MCP.
+- **D26:** Vận hành run: một brief tối đa một run chưa wrap; session mới khi run cũ chưa wrap thì gắn vào run cũ; lượt mới chỉ sau khi run trước wrap hoặc đóng bỏ dở kèm reason. Luật session mở từ runemark và cụm herdr trong điều khoản này đọc theo D45. Danh sách run của một brief tra theo mã brief, mới nhất lên đầu, hiện ở panel và MCP.
 - **D27:** User story: hiện tại một người một máy là chủ tool. Thiết kế hướng multi-machine ngay từ đầu bằng server trung tâm: một máy chạy server và giữ DB phục vụ nhiều repo, các máy khác là client nối vào qua mạng riêng, mỗi máy một token riêng. Bind mặc định loopback, mở remote qua mạng riêng khi cần. Không đồng bộ DB ngang hàng giữa các máy.
 - **D28:** Enforcement theo A1: state machine ở server là nơi duy nhất quyết định trạng thái hợp lệ.
   - Ba cửa enforce gồm mở run chỉ cho brief ready, phân quyền panel và agent token tách bạch, và wrap bị từ chối kèm lỗi khi thiếu trạng thái hay reason, lỗi chỉ agent sang user hội ý nội dung chứ không tự điền.
@@ -54,19 +60,24 @@ Mỗi dòng là một quyết định. Khi một quyết định bị thay, gi�
   - V1 gồm seed queue, briefing, auto-attach, pointer, bốn loại entry cộng lưới wrap.
   - Hoãn được mà không đổi schema: moment-of-action, reminder, export, search, multi-machine, Ghostty, initiative.
 - **D34:** Non-goals chỉ nêu mục đích tool không phục vụ, không so với tool ngoài: không quản lý capacity theo ngày, không task manager, không orchestration, không spec của diff, không transcript store, không memory engine, không CI hay code review, không IDE plugin, không sync hay backup.
-- **D35:** Skill viết theo router cộng reference, một nguồn schema, ví dụ tốt xấu, luật mệnh lệnh, tách khỏi AGENTS.md của repo. Skill eval v1 gồm sáu scenario và chạy trên server thật, MCP thật, skill thật, model thật, 3 lần mỗi scenario, assert từ store; pass khi mọi hard assertion đúng cả 3 lần. Chạy khi skill đổi, model đổi, trước release.
-- **D36:** Thứ tự build: store cộng state machine, rồi MCP cộng skill router, rồi skill eval sáu scenario, rồi panel ba màn. Eval phải xanh trước khi làm panel.
+- **D35:** Skill viết theo router cộng reference, một nguồn schema, ví dụ tốt xấu, luật mệnh lệnh, tách khỏi AGENTS.md của repo. Skill eval v1 gồm bảy scenario và chạy trên server thật, MCP thật, skill thật, model thật, 3 lần mỗi scenario, assert từ store; pass khi mọi hard assertion đúng cả 3 lần. Chạy khi skill đổi, model đổi, trước release.
+- **D36:** Thứ tự build: store cộng state machine, rồi MCP cộng skill router, rồi skill eval bảy scenario, rồi panel ba màn. Eval phải xanh trước khi làm panel.
 - **D37:** Giữ cấu trúc 6d: một skill `work` dạng router, bốn protocol theo phase, năm reference, bốn ví dụ; 12 tool MCP với hard rule nằm trong tool description và câu lỗi; lint test kiểm tra skill khớp schema thật.
 - **D38:** System story: pointer ngắn vào instruction entry gồm brief, run, attempt, mục verify còn mở và cảnh báo lệch snapshot kèm yêu cầu hội ý nếu vật chất; không chèn brief hay journal mặc định; ngoài host hỗ trợ hoặc không có run thì không chèn gì và MCP từ chối.
-- **D39:** Tên tool là `runemark`.
+- **D39:** Đã bị D47 thay thế phần danh sách lệnh. Bản cũ: Tên tool là `runemark`.
   - Lệnh: `runemark brief`, `runemark start`, `runemark log`, `runemark wrap`; alias `rk`, không dùng `rm` vì trùng lệnh xoá Unix.
   - Env `RUNEMARK_*`, service `runemark.service`, MCP server `runemark`.
   - Tiêu chí tên: không chứa `session`, ngắn gọn dễ gõ, không trùng các tool đang dùng hằng ngày, hợp làm tên lệnh, env var, MCP server và systemd service.
 - **D40:** Stack Bun/TypeScript toàn bộ: server, MCP, plugin, panel, eval chung một ngôn ngữ.
-  - Schema bốn bảng và state machine định nghĩa một lần bằng Zod/Valibot, suy ra type TS và JSON schema cho tool MCP.
+  - Đã bị D46 thay thế. Bản cũ: Schema bốn bảng và state machine định nghĩa một lần bằng Zod/Valibot, suy ra type TS và JSON schema cho tool MCP.
   - SQLite dùng `bun:sqlite` WAL.
   - Lõi giữ TS thuần, hạn chế API riêng của Bun để còn đường lùi sang Node.
   - Không chọn Rust vì sẽ tách schema làm hai nơi và plugin/panel/MCP vốn đã là TS.
 - **D41:** Panel dùng layout Hướng 3 Variant A (khối vuông sắc nét, slate + teal): nội dung chính cột trái, nav mục và hành động cột phải, hàng đợi là màn riêng; không dùng đường kẻ để chia layout hay component, tách nhóm bằng nền và khoảng trống; nhãn field giữ tiếng Anh, H1 là task của brief.
 - **D42:** Thay phần cơ chế pointer của D38. Global `AGENTS.md` có một dòng trigger runemark; plugin opencode chèn Runemark context block vào instructions trước mỗi model call qua context hook, gồm phase (`executing`, `waiting-human`, `wrapping`, `done`), briefId/runId, verify còn mở, skill và protocol cần đọc, next action. Context block nằm ở tầng instructions nên không bị compaction cắt; prompt hook chỉ attach session và dọn instruction entry cũ. Skill `work` mở rộng cho cả briefing.
 - **D43:** Contract hardening từ trace model free. Mọi chuyển sang `đạt` cần evidence khác rỗng. `wrapRun` trả `verify_evidence_missing` là `self_fixable`; `verify_unfinished`, `verify_waiting_human`, `verify_reason_missing`, `verify_human_unconfirmed`, `verify_locked`, `journal_empty` là `needs_user`. Issue `needs_user` có `itemId` đặt `verify_items.locked_at`; item khóa bị từ chối `verify_update`, chỉ human `unlockVerifyItem` kèm reason mới gỡ và ghi journal `verify_unlocked`. `declareEmpty` chỉ human và chỉ khi run chưa có journal entry của agent; MCP `wrap_request` bỏ tham số `declareEmpty`.
+- **D44:** Thay D22. Panel còn là bề mặt để human sửa brief và verify item theo luật ở [features/panel.md](features/panel.md): mỗi thao tác sửa cần reason và ghi journal; panel vẫn gửi mọi thay đổi qua server, không ghi trực tiếp DB.
+- **D45:** Thay D24 và D25. Host hiện tại là OpenCode: `runemark open` spawn `opencode` kèm `RUNEMARK_RUN_ID`; plugin OpenCode attach session và chèn Runemark context block. Herdr adapter không còn trong đường chạy hiện tại; luật một run chưa wrap của D26 giữ nguyên, cụm herdr trong D26 đọc theo D45.
+- **D46:** Thay gạch đầu dòng schema của D40. Schema trong code là type TypeScript và JSON schema viết tay trong `src/mcp/tools.ts`; store khai báo cột SQLite trực tiếp, chưa dùng Zod hay Valibot.
+- **D47:** Thay phần lệnh của D39. Lệnh hiện tại gồm `runemark brief`, `runemark run`, `runemark journal`, `runemark wrap`; không có `runemark start`, `runemark log` hay alias `rk`. Tên tool, env `RUNEMARK_*`, service `runemark.service`, MCP server `runemark` giữ nguyên.
+- **D48:** Bổ sung D35 và D36. Bộ eval v1 có bảy scenario, thêm `context-awareness` vào bộ sáu scenario cũ.

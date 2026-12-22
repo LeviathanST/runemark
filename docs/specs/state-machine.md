@@ -3,12 +3,13 @@ serve-purpose: Định nghĩa luật chuyển trạng thái, quyền và wrap đ
 status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-14
-updated-on: 2026-12-21
+updated-on: 2026-12-22
 related-docs:
   - RECIPE.md
   - docs/decisions.md
   - docs/architecture.md
   - docs/specs/store-schema.md
+  - docs/features/panel.md
 ---
 
 # Feature: State machine
@@ -25,7 +26,7 @@ State machine là nơi duy nhất quyết định trạng thái nào hợp lệ.
 
 ## Mô hình dữ liệu
 
-Không thêm bảng mới so với spec store. Spec này dùng thêm các sự kiện hệ thống `brief_changed` và `alias_suggestion` trong cùng bảng journal; event của brief gắn `brief_id`, event alias gắn `project_id` và để `brief_id` null. `brief_snapshot` chụp từ bản brief ready tại lúc tạo run.
+Không thêm bảng mới so với spec store. Spec này dùng thêm các sự kiện hệ thống `brief_changed` và `alias_suggestion` trong cùng bảng journal; event của brief gắn `brief_id`, event alias gắn `project_id` và để `brief_id` null. `verify_unlocked` thuộc [wrap-contract-hardening.md](wrap-contract-hardening.md). `brief_snapshot` chụp từ bản brief ready tại lúc tạo run.
 
 ## Luồng chính
 
@@ -41,6 +42,7 @@ Không thêm bảng mới so với spec store. Spec này dùng thêm các sự k
 1. Brief đang `draft`: sửa tự do.
 2. Brief đang `ready` và chưa có run active: sửa thì quay về `draft`, phải duyệt lại.
 3. Brief đang có run active: sửa bắt buộc kèm `reason`, server ghi sự kiện `brief_changed`. Snapshot của run không đổi.
+4. Sửa brief hoặc verify qua panel dùng [features/panel.md](../features/panel.md): mọi thao tác human cần reason và ghi journal.
 
 ### UC-3: Verify và wrap
 
@@ -64,12 +66,15 @@ Các phép toán nội bộ mà tầng transport bước sau phải gọi, khôn
 | Phép toán | Điều kiện |
 |---|---|
 | `approveBrief(briefId, actor)`, `dropBrief(briefId, actor)` | Chỉ actor human |
-| `updateBrief(briefId, patch, reason?, actor)` | Theo luật UC-2 |
-| `createRun(briefId, actor)` | Brief phải ready, chưa có run chưa wrap |
-| `attachSession(runId, sessionId, hostRef)` | Run chưa đóng |
-| `addJournalEntry(...)` | Type agent bắt buộc decision, why, refs; type `decision` bắt buộc rejected |
-| `transitionVerify(itemId, to, payload, actor)` | Theo bảng chuyển trạng thái và ma trận quyền |
-| `wrapRun(runId, actor)` | Theo luật wrap bên dưới, hoặc trả lỗi có cấu trúc |
+| `updateBrief(briefId, patch, actor, reason?)` | Theo luật UC-2 |
+| `editBriefByHuman(briefId, patch, reason, actor)` | Human, luôn cần reason, ghi `brief_changed`; theo [features/panel.md](../features/panel.md) |
+| `addVerifyItem(briefId, input, reason, actor)`, `editVerifyDefinition(itemId, patch, reason, actor)`, `deleteVerifyItem(itemId, reason, actor)` | Human, luôn cần reason, ghi `brief_changed` và `verify_code_duplicate` khi trùng code; theo [features/panel.md](../features/panel.md) |
+| `startRun(briefId, actor, meta?)` | Brief phải ready, chưa có run chưa wrap |
+| `attachSessionToRun(runId, sessionId, hostRef)` | Run chưa đóng |
+| `addAgentJournal(...)` | Type agent bắt buộc decision, why, refs; type `decision` bắt buộc rejected |
+| `transitionVerify(itemId, to, payload, actor)` | Theo bảng chuyển trạng thái và ma trận quyền; actor human cần `reason` khác rỗng |
+| `wrapRun(runId, actor, options?)` | Theo luật wrap bên dưới, hoặc trả lỗi có cấu trúc |
+| `unlockVerifyItem(itemId, reason, actor)` | Chỉ actor human, reason khác rỗng, item đang khóa |
 | `abandonRun(runId, reason, actor)` | Chỉ actor human |
 | `resolveProject(gitInfo, actor)` | Theo UC-4, có thể trả gợi ý gộp thay vì project |
 
@@ -89,27 +94,26 @@ Nhóm human:
 - Agent chỉ được đặt `chờ-human` và `chưa-đạt` kèm bằng chứng và reason.
 - Human đặt `đạt` và `chưa-kiểm` kèm xác nhận.
 - Human đóng mục bằng `chưa-đạt` kèm reason tại wrap review cũng hợp lệ.
+- Mọi chuyển trạng thái do human cần `reason` khác rỗng; thiếu trả `reason_required`.
 
 ### Luật wrap
 
 Wrap hợp lệ khi đồng thời:
 
-- Mọi mục verify ở trạng thái cuối `đạt`, `chưa-đạt` kèm reason, hoặc `chưa-kiểm` kèm reason.
+- Mọi mục verify ở trạng thái cuối `đạt` kèm evidence khác rỗng, `chưa-đạt` kèm reason, hoặc `chưa-kiểm` kèm reason.
 - Mọi mục human đã do human chốt một trong ba trạng thái cuối trên.
 - Run có ít nhất một journal entry của agent, hoặc human đã xác nhận không có quyết định đáng ghi. Trường hợp thứ hai ghi sự kiện hệ thống `wrap_declared_empty`.
 
 Lỗi wrap trả về danh sách có cấu trúc, mỗi lỗi gồm `code`, `item_id` nếu có, `kind`, `message`:
 
-- `kind=self_fixable`: thiếu bằng chứng từ lệnh chạy. Agent tự chạy bổ sung rồi gọi lại.
-- `kind=needs_user`: thiếu nội dung, thiếu reason có ý nghĩa, hoặc mục human chưa chốt. Agent thông báo cho user danh sách này để hội ý, không tự điền.
-
-Số vòng wrap bị từ chối liên tiếp tối đa 3 cho mỗi loại lỗi, sau đó run treo và chỉ human đóng abandon hoặc xử lý tiếp trên panel được.
+- `kind=self_fixable`: thiếu bằng chứng từ lệnh chạy, gồm `verify_evidence_missing`; agent tự chạy bổ sung rồi gọi lại; issue này không khóa item.
+- `kind=needs_user`: thiếu nội dung, thiếu reason có ý nghĩa, hoặc mục human chưa chốt; issue có `item_id` khóa item cho tới khi human unlock. Xem chi tiết ở [wrap-contract-hardening.md](wrap-contract-hardening.md).
 
 Sự kiện hệ thống server tự ghi, theo nhóm:
 
 - Vòng đời run: `run_started`, `session_attached`, `session_resumed`, `run_wrapped`, `run_abandoned`.
 - Gate và verify: `gate_approved`, `brief_changed`, `verify_changed`, `verify_unlocked`, `wrap_rejected`, `wrap_declared_empty`.
-- Project và tool: `alias_suggestion`, `alias_confirmed`, `tool_failed`.
+- Project: `alias_suggestion`, `alias_confirmed`.
 
 ## Acceptance criteria
 
@@ -132,7 +136,6 @@ Sự kiện hệ thống server tự ghi, theo nhóm:
 
 ## Câu hỏi mở
 
-- Giới hạn 3 vòng wrap bị từ chối có hợp lý không, hay cần khác theo loại lỗi.
+- Giới hạn số vòng wrap bị từ chối chưa có trong code; cần chốt luật và bổ sung nếu muốn áp dụng.
 - Câu chữ lỗi wrap: cần viết lại sau khi chạy eval ở bước 3, tránh câu mơ hồ khiến agent bịa.
-- Token máy cấp phát và thu hồi bằng lệnh gì ở v1.
-- `stalled` là nhãn hiển thị suy ra từ run chưa đóng quá lâu, ngưỡng bao lâu thì tính là treo.
+- `stalled` là nhãn hiển thị suy ra từ run chưa đóng quá lâu; chưa có ngưỡng trong code.

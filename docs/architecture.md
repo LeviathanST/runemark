@@ -1,3 +1,9 @@
+---
+serve-purpose: Kiến trúc hệ thống, các cửa enforce và user story của runemark
+status: implemented
+updated-on: 2026-12-22
+---
+
 # Kiến trúc hệ thống và user story
 
 
@@ -21,7 +27,7 @@ Các mức đã xét:
 
 Ba cửa enforce:
 
-1. **Cửa vào, lúc mở run.** Brief chỉ mở được run khi đã ready, tức human đã duyệt trên panel. Server từ chối tạo run cho brief draft. Session không mở từ tool thì không gắn kết được với run nào (D24, D25, D26).
+1. **Cửa vào, lúc mở run.** Brief chỉ mở được run khi đã ready, tức human đã duyệt trên panel. Server từ chối tạo run cho brief draft. Session không mở từ `runemark open` thì không nhận `RUNEMARK_RUN_ID` và không gắn kết được với run nào (D42, D45, D26).
 
 2. **Phân quyền theo vai.** Panel của human và token máy của agent là hai quyền khác nhau trên cùng server. Token agent không đặt được trạng thái đạt cho mục nhóm human, không tự duyệt gate được. Server trả lỗi kèm lý do cụ thể để agent sửa tiếp.
 
@@ -31,19 +37,12 @@ Ba cửa enforce:
    - Mục human bắt buộc do human chốt.
    - Chưa đủ thì wrap bị từ chối kèm lỗi ghi rõ mục chưa điền. Agent thông báo cho user các mục này cần hội ý để quyết định nội dung, không tự điền một mình.
    - Chỉ khi thiếu bằng chứng khách quan từ lệnh chạy thì agent mới tự chạy bổ sung.
-   - Quá giới hạn số vòng bị từ chối thì panel hiện run treo chờ human xử lý.
 
 Trong phiên, không enforce cứng:
 
 - Agent tự ghi journal ở decision point theo skill. Tự chạy bằng chứng cho mục nhóm agent.
-- Plugin trong pane nhắc một dòng pointer mỗi lượt. Pointer là một dòng ngắn chỉ về trạng thái hiện tại trên server, ví dụ: `Brief X ready, run 2 đang mở, V2 chờ human`. Không nhét toàn bộ brief vào prompt.
+- Plugin OpenCode chèn Runemark context block trước mỗi model call qua context hook. Block gồm phase, briefId/runId, verify còn mở, protocol cần đọc và next action; không nhét toàn bộ brief vào prompt.
 - Journal entry mang refs, tức đường dẫn file kèm dòng hoặc symbol mà quyết định nói tới, ví dụ entry J-3 ghi `src/store/runs.ts:42` và lý do snapshot chụp ở gate.
-- Khi agent đọc hoặc sửa đúng file đó trong lúc làm, plugin chèn nguyên văn rút gọn của entry vào instruction entry của session:
-  - Nội dung: mã J, quyết định, why và phương án bị loại.
-  - Opencode đưa khối này vào context ở bước model kế tiếp, agent nhìn thấy trước khi sửa tiếp.
-  - Không sửa file, không gửi message mới cho user.
-  - Entry gắn theo file; chuyển sang file khác thì thay entry cũ.
-  - Đây là kiểu nhắc lúc hành động của Filament, guide mục 5.13: https://raw.githubusercontent.com/invertibleMatrix/filament/main/docs/memory-guide.md
 - Không chặn sửa code theo nghĩa của brief. Không có hook canh từng edit.
 
 Hai invariant rẻ mượn từ Filament:
@@ -80,7 +79,7 @@ Nguồn tham khảo:
 
 ### A4. Journal ở đâu và format nào?
 
-**Lưu trong SQLite của store, bốn bảng `briefs`, `runs`, `journal`, `verify_items`. Xem D31.**
+**Lưu trong SQLite của store. Schema có chín bảng theo [store-schema.md](specs/store-schema.md); bốn bảng chính cho vòng đời brief là `briefs`, `runs`, `journal`, `verify_items`. Xem D31.**
 
 ### A5. Integration nào là contract, integration nào chỉ là convenience?
 
@@ -138,9 +137,9 @@ Khi một lượt xảy ra trong run đã bind, plugin opencode chèn một Rune
 
 Không chèn toàn bộ brief; agent đọc brief từ store qua MCP. Context block nằm ở tầng instructions nên không bị compaction cắt; prompt hook chỉ attach session một lần và dọn instruction entry cũ.
 
-Cảnh báo lệch snapshot ghi rõ thay đổi nào, ví dụ `+V3, task edited`, và nhắc: nếu thay đổi vật chất thì hội ý human rồi ghi decision, không tự đi theo brief đã đổi.
+Cảnh báo lệch snapshot dùng câu hiện tại `Brief changed after gate: escalate material changes to the human before continuing.` khi brief hiện tại khác snapshot lúc gate; chi tiết thay đổi từng field chưa có trong context block.
 
-Journal không được chèn mặc định. Chỉ chèn entry khi agent chạm file có refs, và đó là tầng sau theo D33.
+Journal không được chèn mặc định. Nhắc journal theo refs khi agent chạm file là tầng sau theo D33, chưa có trong code hiện tại.
 
 Ngoài run đã bind, plugin không chèn block; agent briefing dựa vào dòng trigger trong `AGENTS.md` và seed user nhắc runemark. Session-run binding ở MCP chưa được enforce trong code hiện tại.
 
@@ -160,9 +159,10 @@ Chỉ ghi mục đích tool không phục vụ, không so với tool ngoài:
 - Không phải IDE plugin hay editor.
 - Không phải công cụ đồng bộ file hay backup: export không phải sync engine.
 
-## Panel v1
+## Panel
 
-- Hàng đợi: brief theo draft, ready, đang chạy; tiến độ verify nhóm agent và số mục chờ human.
-- Chi tiết brief: current state đầy đủ, verify hai nhóm, câu hỏi mở, timeline journal; nút duyệt gate và drop.
-- Wrap review theo run: mục `chưa-đạt` và `chưa-kiểm` nổi bật, journal từ đầu run, chốt từng mục human.
-- Chỉ đọc và chốt. Không sửa nội dung trong panel. Không tìm kiếm toàn cục ở v1.
+Panel local tại `http://127.0.0.1:7878/` là bề mặt human xem brief, run, journal và sửa dữ liệu cần thiết. Bản đồ đầy đủ các màn, tab, quyền sửa và journal nằm ở [features/panel.md](features/panel.md).
+
+- Hàng đợi, chi tiết brief, chi tiết run.
+- Human chốt gate, chốt mục verify, wrap review, và sửa brief hoặc verify kèm reason.
+- Panel không phải nguồn sự thật; server là writer duy nhất vào store.

@@ -14,22 +14,22 @@ Khi chạy được, ngày làm việc đổi ở đúng một chỗ: bạn khô
 
 | Thành phần | Vai trò | Ghi chú |
 |---|---|---|
-| Store SQLite | Brief, run, journal, verify items | Bốn bảng, xem D31 |
+| Store SQLite | Brief, run, journal, verify items | Chín bảng, xem [store-schema.md](docs/specs/store-schema.md) |
 | HTTP server | Một writer duy nhất, API và panel | Bind loopback mặc định, token theo máy |
-| Panel | Hàng đợi, chi tiết brief, wrap review | Chỉ đọc và chốt |
+| Panel | Hàng đợi, chi tiết brief, chi tiết run | Human sửa brief và verify có reason, xem [panel.md](docs/features/panel.md) |
 | MCP bridge | 12 tool cho agent | Agent không giữ token |
-| Plugin trong pane | Bind session vào run, pointer, nhắc lúc chạm file | Chạy trong opencode |
-| Herdr adapter | Mở pane, kiểm tra dấu hiệu trong herdr app | Lớp mỏng duy nhất dính herdr |
+| Plugin OpenCode | Bind session vào run và chèn Runemark context block | Chạy trong OpenCode |
+| OpenCode host | `runemark open` mở session kèm mã run | `src/open.ts`, không có adapter khác |
 | Skill `work` | Router theo phase cho agent | Xem [docs/skills.md](docs/skills.md) |
 
-Stack: Bun/TypeScript toàn bộ. Schema định nghĩa một lần, suy ra type và JSON schema. Lý do và lựa chọn bị loại ở [docs/decisions.md](docs/decisions.md), D40.
+Stack: Bun/TypeScript toàn bộ. Type và schema MCP viết thủ công trong `src/types.ts` và `src/mcp/tools.ts`; store khai báo cột SQLite trực tiếp. Lý do và lựa chọn bị loại ở [docs/decisions.md](docs/decisions.md), D40 và D46.
 
 ## Luồng một lượt chạy
 
 1. **Seed.** Bạn đặt tên session một dòng, ví dụ `review-pr-12`, hoặc mở brief từ panel.
 2. **Briefing.** Agent đọc repo, issue, PR và lessons liên quan, viết brief draft và hỏi tối đa ba câu kèm mặc định. Chưa sửa code.
 3. **Gate.** Bạn duyệt trên panel. Server chụp snapshot brief lúc duyệt vào run.
-4. **Run.** Tool mở pane trong herdr app chạy opencode, kèm mã run. Plugin trong pane gắn session khi root session nhận prompt đầu tiên.
+4. **Run.** `runemark open` spawn `opencode` kèm `RUNEMARK_RUN_ID`. Plugin OpenCode gắn session khi root session nhận prompt đầu tiên và chèn Runemark context block trước mỗi model call.
 5. **Làm việc.** Agent sửa code, chạy bằng chứng cho mục verify nhóm agent, ghi journal tại decision point.
 6. **Wrap.** Server kiểm tra mọi mục verify có trạng thái cuối và reason hợp lệ. Thiếu thì trả lỗi, agent thông báo cho bạn hội ý thay vì tự điền. Mục nhóm human do bạn chốt trên panel.
 
@@ -39,15 +39,15 @@ Chi tiết từng phase ở [docs/architecture.md](docs/architecture.md) và [do
 
 Thứ tự này ở D36. Mỗi bước có một kiểm chứng riêng; bước sau không bắt đầu khi bước trước chưa xanh.
 
-1. **Store và state machine.** Schema bốn bảng, luật chuyển trạng thái, gate và wrap. Spec bằng `spec-first` trước khi code. Kiểm chứng: test chuyển trạng thái sai bị từ chối, wrap thiếu reason bị từ chối.
+1. **Store và state machine.** Schema chín bảng, luật chuyển trạng thái, gate và wrap. Spec bằng `spec-first` trước khi code. Kiểm chứng: test chuyển trạng thái sai bị từ chối, wrap thiếu reason bị từ chối.
 2. **MCP và skill router.** 12 tool, skill `work` gồm router, bốn protocol, năm reference, bốn ví dụ. Kiểm chứng: lint skill khớp schema thật.
-3. **Skill eval.** Sáu scenario trên máy thật, mỗi scenario chạy ba lần, assert đọc từ store. Kiểm chứng: pass cứng 3/3.
-4. **Panel.** Ba màn: hàng đợi, chi tiết brief, wrap review. Kiểm chứng: duyệt gate, chốt mục human, wrap bằng tay trên server thật.
+3. **Skill eval.** Bảy scenario trên máy thật, gồm `context-awareness`, mỗi scenario chạy ba lần, assert đọc từ store. Kiểm chứng: pass cứng 3/3.
+4. **Panel.** Các màn: token, hàng đợi, chi tiết brief, chi tiết run. Kiểm chứng: duyệt gate, chốt mục human, sửa brief hoặc verify có reason, wrap bằng tay trên server thật.
 
 ## Ranh giới
 
 - Enforce bằng state machine ở server. Trong phiên chỉ convention và nhắc pointer. Xem D28.
-- Chỉ session mở từ runemark mới dùng được. Ngoài herdr app hoặc không qua runemark thì tắt toàn bộ ở giai đoạn đầu. Xem D24 và D25.
+- Chỉ session mở từ `runemark open` mới nhận `RUNEMARK_RUN_ID` và có Runemark context block. Session OpenCode tự mở không có context block runemark. Xem D42 và D45.
 - Không lưu version của brief. Brief là current state, lịch sử nằm trong journal và snapshot lúc gate.
 
 ## Đọc tiếp
