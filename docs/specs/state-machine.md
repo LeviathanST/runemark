@@ -42,7 +42,7 @@ Không thêm bảng mới so với spec store. Spec này dùng thêm các sự k
 1. Brief đang `draft`: sửa tự do.
 2. Brief đang `ready` và chưa có run active: sửa thì quay về `draft`, phải duyệt lại.
 3. Brief đang có run active: sửa bắt buộc kèm `reason`, server ghi sự kiện `brief_changed`. Snapshot của run không đổi.
-4. Sửa brief hoặc verify qua panel dùng [features/panel.md](../features/panel.md): mọi thao tác human cần reason và ghi journal.
+4. Sửa brief hoặc verify qua panel dùng [features/panel.md](../features/panel.md): thao tác human ghi journal; sửa brief, sửa định nghĩa, xóa, `chưa-đạt` và `chưa-kiểm` cần reason, riêng `đạt` chỉ cần evidence.
 
 ### UC-3: Verify và wrap
 

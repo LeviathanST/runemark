@@ -94,7 +94,7 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 - `POST /api/briefs/:id/verify`: human-only, body `{ code, group, text, reason }`; gọi `addVerifyItem`. Mã trùng trong brief trả `verify_code_duplicate`.
 - `POST /api/verify/:id/edit`: human-only, body `{ text?, group?, reason }`; gọi `editVerifyDefinition`. Thiếu cả `text` lẫn `group` bị từ chối; giá trị trùng hiện tại thì trả item hiện tại, không ghi journal.
 - `DELETE /api/verify/:id`: human-only, body `{ reason }`; gọi `deleteVerifyItem`.
-- `POST /api/verify/:id`: human token cần `reason`; gọi `transitionVerify`; human chọn được `đạt`, `chưa-đạt`, `chưa-kiểm` từ mọi trạng thái và item khóa tự gỡ sau khi lưu.
+- `POST /api/verify/:id`: gọi `transitionVerify`; human chọn được `đạt`, `chưa-đạt`, `chưa-kiểm` từ mọi trạng thái và item khóa tự gỡ sau khi lưu. `đạt` cần evidence, không cần reason; `chưa-đạt` cần evidence và reason; `chưa-kiểm` cần reason.
 - `POST /api/verify/:id/unlock`: human-only, body `{ reason }`; gọi `unlockVerifyItem`.
 - `POST /api/briefs/:id/done`: human-only, body rỗng; gọi `markBriefDone`.
 - `runemark brief done <id>`: gọi route done.
