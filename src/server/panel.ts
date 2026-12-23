@@ -27,6 +27,7 @@ ${PANEL_CSS}
   const FONT_KEY = "rm-font-size-v2";
   const TOKEN_ERROR = "Token sai hoặc trống. Hãy kiểm tra ~/.local/share/runemark/human.token.";
   const FONT_SIZES = ["sm", "md", "lg", "xl"];
+  const CLAMP_CHARS = 240;
   const RAIL_KEY = "rm-rail-w";
   const SIDE_KEY = "rm-side-w";
   const RAIL_MIN = 160;
@@ -116,7 +117,8 @@ ${PANEL_CSS}
     fontMenuOpen: false,
     pendingWidgetTop: false,
     railWidth: 236,
-    sideWidth: 304
+    sideWidth: 304,
+    reader: null
   };
   if (state.token) {
     try { localStorage.setItem(STORAGE_KEY, state.token); } catch (err) {}
@@ -360,6 +362,27 @@ ${PANEL_CSS}
     if (items) return items + " mục";
     const blocks = (html.match(/<(p|h[1-6]|pre|blockquote|table)[\\s>]/g) || []).length;
     return blocks ? blocks + " đoạn" : "1 đoạn";
+  }
+  function mdBlockHtml(raw, label, extraClass) {
+    const text = String(raw || "");
+    if (!text.trim()) return "";
+    const long = text.length > CLAMP_CHARS;
+    const cls = "md-body" + (extraClass ? " " + extraClass : "") + (long ? " md-clamp" : "");
+    let html = '<div class="' + cls + '">' + renderMarkdown(text) + '</div>';
+    if (long) {
+      html += '<button class="read-more" type="button" data-act="read-more" data-reader-label="' + esc(label) + '" data-reader-raw="' + esc(text) + '" title="Mở nội dung đầy đủ" aria-label="Mở nội dung đầy đủ: ' + esc(label) + '">Xem thêm...</button>';
+    }
+    return html;
+  }
+  function readerModalHtml() {
+    const r = state.reader;
+    if (!r) return "";
+    return '<div class="reader-scrim" data-act="reader-close" aria-hidden="true"></div>' +
+      '<section class="reader-modal" role="dialog" aria-modal="true" aria-label="' + esc(r.label) + '">' +
+        '<div class="reader-head"><span class="reader-label">' + esc(r.label) + '</span>' +
+          '<button class="btn ghost sm" type="button" data-act="reader-close" title="Đóng" aria-label="Đóng">' + icon("close") + '<span class="btn-text">Đóng</span></button></div>' +
+        '<div class="reader-body md-body">' + renderMarkdown(r.raw) + '</div>' +
+      '</section>';
   }
 
   // ---------- Khung: topbar, hàng đợi, màn token ----------
@@ -768,10 +791,10 @@ ${PANEL_CSS}
         '</div>' +
         '<div class="verify-badges">' + badges.join("") + '</div>' +
       '</div>' +
-      '<p class="verify-text">' + esc(item.text) + '</p>';
+      mdBlockHtml(item.text, "Tiêu chí " + item.code, "verify-text");
     const detail = [];
-    if (item.reason) detail.push('<div class="verify-detail-row"><span class="verify-detail-label">Lý do</span><span class="verify-reason">' + esc(item.reason) + '</span></div>');
-    if (item.evidence) detail.push('<div class="verify-detail-row"><span class="verify-detail-label">Bằng chứng</span><code class="verify-evidence">' + esc(item.evidence) + '</code></div>');
+    if (item.reason) detail.push('<div class="verify-detail-row md-stack"><span class="verify-detail-label">Lý do</span>' + mdBlockHtml(item.reason, "Lý do " + item.code) + '</div>');
+    if (item.evidence) detail.push('<div class="verify-detail-row md-stack"><span class="verify-detail-label">Bằng chứng</span>' + mdBlockHtml(item.evidence, "Bằng chứng " + item.code) + '</div>');
     if (locked) detail.push('<div class="verify-detail-row"><span class="verify-detail-label">Khóa lúc</span><span class="verify-reason">' + esc(fmtShort(item.lockedAt)) + '. Agent bị chặn; human vẫn sửa được, lần sửa tự gỡ khóa.</span></div>');
     if (detail.length) html += '<div class="verify-detail">' + detail.join("") + '</div>';
     html += verifyActionsHtml(brief, item, opts);
@@ -874,20 +897,15 @@ ${PANEL_CSS}
     const category = journalCategory(j.type);
     const view = journalView(j);
     const fields = [];
-    if (view.rejected) fields.push('<div class="journal-field"><dt>Đã loại</dt><dd>' + esc(view.rejected) + '</dd></div>');
-    if (view.evidence) {
-      const evHtml = view.evidence.indexOf("\\n") >= 0
-        ? view.evidence.split("\\n").map(function (line) { return '<div>' + esc(line) + '</div>'; }).join("")
-        : esc(view.evidence);
-      fields.push('<div class="journal-field"><dt>Bằng chứng</dt><dd>' + evHtml + '</dd></div>');
-    }
+    if (view.rejected) fields.push('<div class="journal-field"><dt>Đã loại</dt><dd>' + mdBlockHtml(view.rejected, "Đã loại") + '</dd></div>');
+    if (view.evidence) fields.push('<div class="journal-field"><dt>Bằng chứng</dt><dd>' + mdBlockHtml(view.evidence, "Bằng chứng") + '</dd></div>');
     const refs = view.refs.length || view.stale.length
       ? '<div class="journal-refs"><span class="ref-label">Refs</span>' + view.refs.map(function (r) { return '<span class="ref-chip">' + esc(r) + '</span>'; }).join("") + view.stale.map(function (s) { return '<span class="stale-chip">' + esc(s.ref) + ' (' + esc(s.status) + ')</span>'; }).join("") + '</div>'
       : "";
     return '<article class="journal-card type-' + category + '">' +
       '<div class="journal-top"><span class="type-chip">' + esc(j.type) + '</span><span class="origin-chip origin-' + esc(j.origin) + '">' + esc(j.origin) + '</span><time class="journal-time" datetime="' + esc(j.createdAt) + '">' + esc(fmtShort(j.createdAt)) + '</time></div>' +
-      '<h3 class="journal-title">' + esc(view.title) + '</h3>' +
-      (view.why ? '<p class="journal-why">' + esc(view.why) + '</p>' : "") +
+      mdBlockHtml(view.title, "Quyết định", "journal-title") +
+      (view.why ? mdBlockHtml(view.why, "Why", "journal-why") : "") +
       (fields.length ? '<dl class="journal-fields">' + fields.join("") + '</dl>' : "") +
       refs +
     '</article>';
@@ -1118,7 +1136,7 @@ ${PANEL_CSS}
     const prevKiwBody = document.querySelector(".khung-info-widget .kiw-body");
     const prevKiwScroll = prevKiwBody ? prevKiwBody.scrollTop : 0;
     document.body.dataset.fontSize = state.fontSize;
-    if (app) app.innerHTML = screenHtml();
+    if (app) app.innerHTML = screenHtml() + readerModalHtml();
     applyWidths();
     const newPane = document.querySelector(".pane-content");
     if (newPane) newPane.scrollTop = state.paneReset ? 0 : prevPaneScroll;
@@ -1444,6 +1462,18 @@ ${PANEL_CSS}
         state.fontMenuOpen = !state.fontMenuOpen;
         render();
         break;
+      case "read-more":
+        state.reader = {
+          label: el.dataset.readerLabel || "Nội dung",
+          raw: el.dataset.readerRaw || ""
+        };
+        state.fontMenuOpen = false;
+        render();
+        break;
+      case "reader-close":
+        state.reader = null;
+        render();
+        break;
       case "set-font": {
         const size = el.dataset.size;
         state.fontSize = FONT_SIZES.indexOf(size) >= 0 ? size : "md";
@@ -1509,6 +1539,11 @@ ${PANEL_CSS}
       const step = e.key === "ArrowRight" ? 16 : -16;
       dragWidth(resizeHandle, state.railWidth, state.sideWidth, step);
       saveWidths();
+      return;
+    }
+    if (e.key === "Escape" && state.reader) {
+      state.reader = null;
+      render();
       return;
     }
     if (e.key === "Escape" && state.fontMenuOpen) {
