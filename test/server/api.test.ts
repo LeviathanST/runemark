@@ -342,4 +342,140 @@ describe("http api", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("AC-15 marks a brief done only through the human route after all runs wrapped", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runemark-api-done-"));
+    const dbPath = join(dir, "runemark.db");
+    const tokenPath = join(dir, "human.token");
+    const previous = process.env.RUNEMARK_DB;
+    process.env.RUNEMARK_DB = dbPath;
+    const started = startServer({ port: 0, tokenPath });
+    const humanToken = readHumanToken(tokenPath)!;
+    const humanHeaders = { authorization: `Bearer ${humanToken}`, "content-type": "application/json" };
+    const post = async (path: string, headers: Record<string, string>, body: unknown) =>
+      (await (
+        await fetch(`${started.url}${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).json()) as Record<string, any>;
+
+    try {
+      const project = await post("/api/projects", humanHeaders, { remote: "github.com/test/done" });
+      const brief = await post("/api/briefs", humanHeaders, {
+        projectId: project.project.id,
+        slug: "done-api",
+        task: "Done API",
+        why: "Check done route",
+      });
+      await post(`/api/briefs/${brief.brief.id}/approve`, humanHeaders, {});
+      const run = await post("/api/runs", humanHeaders, { briefId: brief.brief.id, cwd: dir });
+      const machine = await post("/api/machines", humanHeaders, { label: "done-agent" });
+      const agentHeaders = { authorization: `Bearer ${machine.token}`, "content-type": "application/json" };
+
+      const early = await post(`/api/briefs/${brief.brief.id}/done`, humanHeaders, {});
+      expect(early.ok).toBe(false);
+      expect(early.code).toBe("brief_runs_not_wrapped");
+
+      await post(`/api/runs/${run.run.id}/wrap`, humanHeaders, { declareEmpty: true });
+      const agentDone = await post(`/api/briefs/${brief.brief.id}/done`, agentHeaders, {});
+      expect(agentDone.ok).toBe(false);
+      expect(agentDone.code).toBe("human_only");
+
+      const done = await post(`/api/briefs/${brief.brief.id}/done`, humanHeaders, {});
+      expect(done.ok).toBe(true);
+      expect(done.brief.status).toBe("done");
+
+      const repeat = await post(`/api/briefs/${brief.brief.id}/done`, humanHeaders, {});
+      expect(repeat.ok).toBe(false);
+      expect(repeat.code).toBe("brief_not_ready");
+    } finally {
+      started.server.stop(true);
+      started.db.close();
+      if (previous === undefined) delete process.env.RUNEMARK_DB;
+      else process.env.RUNEMARK_DB = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("AC-16 lets the human edit a locked verify item directly and overwrite a final state", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runemark-api-human-verify-"));
+    const dbPath = join(dir, "runemark.db");
+    const tokenPath = join(dir, "human.token");
+    const previous = process.env.RUNEMARK_DB;
+    process.env.RUNEMARK_DB = dbPath;
+    const started = startServer({ port: 0, tokenPath });
+    const humanToken = readHumanToken(tokenPath)!;
+    const humanHeaders = { authorization: `Bearer ${humanToken}`, "content-type": "application/json" };
+    const post = async (path: string, headers: Record<string, string>, body: unknown) =>
+      (await (
+        await fetch(`${started.url}${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).json()) as Record<string, any>;
+
+    try {
+      const project = await post("/api/projects", humanHeaders, { remote: "github.com/test/human-verify" });
+      const brief = await post("/api/briefs", humanHeaders, {
+        projectId: project.project.id,
+        slug: "human-verify",
+        task: "Human verify",
+        why: "Check locked edit",
+      });
+      const item = (
+        await post(`/api/briefs/${brief.brief.id}/verify`, humanHeaders, {
+          code: "V1",
+          group: "agent",
+          text: "Agent check",
+          reason: "seed",
+        })
+      ).item;
+      await post(`/api/briefs/${brief.brief.id}/approve`, humanHeaders, {});
+      const run = await post("/api/runs", humanHeaders, { briefId: brief.brief.id, cwd: dir });
+      const machine = await post("/api/machines", humanHeaders, { label: "human-verify-agent" });
+      const agentHeaders = { authorization: `Bearer ${machine.token}`, "content-type": "application/json" };
+      await post(`/api/runs/${run.run.id}/wrap`, agentHeaders, { declareEmpty: false });
+
+      const lockedStaffOnly = await post(`/api/verify/${item.id}`, agentHeaders, {
+        to: "đạt",
+        evidence: "agent tries",
+      });
+      expect(lockedStaffOnly.ok).toBe(false);
+      expect(lockedStaffOnly.code).toBe("verify_locked");
+
+      const humanInconclusive = await post(`/api/verify/${item.id}`, humanHeaders, {
+        to: "chưa-kiểm",
+        reason: "human takes over",
+      });
+      expect(humanInconclusive.ok).toBe(true);
+      expect(humanInconclusive.item.state).toBe("chưa-kiểm");
+      expect(humanInconclusive.item.lockedAt).toBeNull();
+
+      const humanPassed = await post(`/api/verify/${item.id}`, humanHeaders, {
+        to: "đạt",
+        evidence: "human rerun green",
+      });
+      expect(humanPassed.ok).toBe(true);
+      expect(humanPassed.item.state).toBe("đạt");
+      expect(humanPassed.item.evidence).toBe("human rerun green");
+
+      const humanSame = await post(`/api/verify/${item.id}`, humanHeaders, {
+        to: "đạt",
+        evidence: "updated evidence",
+        reason: "fix evidence",
+      });
+      expect(humanSame.ok).toBe(true);
+      expect(humanSame.item.state).toBe("đạt");
+      expect(humanSame.item.evidence).toBe("updated evidence");
+    } finally {
+      started.server.stop(true);
+      started.db.close();
+      if (previous === undefined) delete process.env.RUNEMARK_DB;
+      else process.env.RUNEMARK_DB = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -164,5 +164,5 @@ Chỉ ghi mục đích tool không phục vụ, không so với tool ngoài:
 Panel local tại `http://127.0.0.1:7878/` là bề mặt human xem brief, run, journal và sửa dữ liệu cần thiết. Bản đồ đầy đủ các màn, tab, quyền sửa và journal nằm ở [features/panel.md](features/panel.md).
 
 - Hàng đợi, chi tiết brief, chi tiết run.
-- Human chốt gate, chốt mục verify, wrap review, và sửa brief hoặc verify kèm reason.
+- Human chốt gate, chốt mục verify, wrap review, sửa brief hoặc verify kèm reason, và đánh dấu brief done.
 - Panel không phải nguồn sự thật; server là writer duy nhất vào store.

@@ -14,7 +14,7 @@ export type Project = {
   updatedAt: string;
 };
 
-export type BriefStatus = "draft" | "ready" | "dropped";
+export type BriefStatus = "draft" | "ready" | "dropped" | "done";
 
 export type Brief = {
   id: string;
