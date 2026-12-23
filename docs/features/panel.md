@@ -3,7 +3,7 @@ serve-purpose: Mô tả panel runemark: các màn, tab, thông tin hiển thị,
 status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-22
-updated-on: 2026-12-22
+updated-on: 2026-12-23
 related-docs:
   - docs/principles.md
   - docs/decisions.md
@@ -21,8 +21,8 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 
 ## Phạm vi
 
-- Trong: màn token, hàng đợi, chi tiết brief, chi tiết run; hiển thị tên project; sửa brief; thêm, sửa, xóa mục verify; unlock; verdict; wrap; đánh dấu brief done; route HTTP và journal đi kèm.
-- Ngoài: đổi tên hay xóa project, trang quản lý project, UI alias, port panel sang SolidJS, auth ngoài human token, websocket, sửa hoặc xóa journal, đổi `code` của verify item, sửa metadata của run, nút abandon run trên panel.
+- Trong: màn token, hàng đợi, chi tiết brief, chi tiết run; bố cục Khung; modal thông tin brief render Markdown; menu cỡ chữ; hiển thị tên project; sửa brief; thêm, sửa, xóa mục verify; unlock; verdict; wrap; đánh dấu brief done; route HTTP và journal đi kèm.
+- Ngoài: đổi tên hay xóa project, trang quản lý project, UI alias, port panel sang SolidJS hay framework cần build step, auth ngoài human token, websocket, sửa hoặc xóa journal, đổi `code` của verify item, sửa metadata của run, nút abandon run trên panel, thanh demo và dữ liệu mẫu của bản mock, lưu state ngoài localStorage.
 
 ## Mô hình dữ liệu
 
@@ -49,26 +49,32 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 ### Màn hàng đợi
 
 - Gọi `GET /api/state` và `GET /api/projects`; panel map `projectId` sang `project.name`.
-- Mỗi card brief hiện `task`, `why`, tên project, `slug`, `updatedAt`, chip `status`. Bấm card mở màn chi tiết brief.
-- Sidebar `Tổng quan` hiện số brief trong hàng đợi.
+- Mỗi card brief hiện tên project, chip `status`, `task`, `slug`, `updatedAt`. Bấm card mở màn chi tiết brief.
+- Màn hàng đợi không có rail trái; danh sách brief nằm ở các card giữa trang.
+- Cột phải `Tổng quan` hiện số brief, số project, số brief `ready` và số brief `draft`.
 - Hàng đợi có project không tìm thấy trong `/api/projects` thì hiện `projectId` thay cho tên.
 
 ### Màn chi tiết brief
 
-- Header hiện tag `slug`, tag `status`, tên project, thời gian `updatedAt` và `readyAt`, tiêu đề `task`, mô tả `why`.
-- Tab `Tiêu chí` (`verify`): danh sách verify item theo thứ tự `code` tăng dần. Mỗi item hiện `code`, `text`, `group`, chip `state`, `updatedAt`, `evidence`, `reason`, badge khóa khi `lockedAt` khác null. Khi run đang mở, mỗi item hiện dropdown trạng thái `Đạt` / `Chưa đạt` / `Chưa kiểm` và nút `Lưu kết quả`; không cần bấm `Sửa kết quả` trước. Ô input chỉ hiện theo trạng thái chọn: `Đạt` hiện evidence; `Chưa đạt` hiện evidence và reason; `Chưa kiểm` hiện reason.
-- Tab `Lượt chạy` (`runs`): card run gồm `attempt`, `branch`, `id`, `startedAt`, nhãn outcome; bấm card mở màn chi tiết run.
-- Tab `Quyết định` (`journal`): bộ lọc `Tất cả`, `Quyết định`, `Hành động`, `Lỗi` kèm số đếm; mỗi card hiện chip `type`, chip `origin`, thời gian, tiêu đề, `why`, `rejected`, `evidence`, `refs`, `stale`.
-- Tab `Thông tin brief` (`info`): hiện `slug`, `status`, tên project, `context`, `out`, `open`, `createdAt`, `updatedAt`, `readyAt`, `id`; có form sửa brief.
-- Sidebar gồm tab có số đếm và các nút `Duyệt brief` khi brief `draft`, `Done` khi brief `ready` có ít nhất 1 run và mọi run `outcome=wrapped`, `Bỏ brief` khi brief chưa `done`, `Về hàng đợi`.
+- Header gộp một dòng gồm nút `Về hàng đợi`, tên session `slug` cùng nút mũi tên mở modal thông tin brief, nút hành động (`Duyệt brief` khi brief `draft`, `Done` khi brief `ready` có ít nhất 1 run và mọi run `outcome=wrapped`, `Bỏ brief` khi brief chưa `done`), và chip `status`. Brief `done` ẩn nút sửa, duyệt, bỏ.
+- Tab dọc gồm `Tiêu chí` (`verify`, kèm số item), `Lượt chạy` (`runs`, kèm số run), `Quyết định` (`journal`, kèm số entry), `Thông tin brief` (`info`).
+- Tab `Tiêu chí`: danh sách verify item theo thứ tự `code` tăng dần. Mỗi item hiện `code`, `text`, `group`, chip `state`, `updatedAt`, `evidence`, `reason`, badge khóa khi `lockedAt` khác null. Khi run đang mở, mỗi item hiện dropdown trạng thái `Đạt` / `Chưa đạt` / `Chưa kiểm` và nút `Lưu kết quả`; không cần bấm `Sửa kết quả` trước. Ô input chỉ hiện theo trạng thái chọn: `Đạt` hiện evidence; `Chưa đạt` hiện evidence và reason; `Chưa kiểm` hiện reason.
+- Tab `Lượt chạy`: card run gồm `attempt`, `branch`, `id`, `startedAt`, nhãn outcome; bấm card mở màn chi tiết run.
+- Tab `Quyết định`: bộ lọc `Tất cả`, `Quyết định`, `Hành động`, `Lỗi` kèm số đếm; mỗi card hiện chip `type`, chip `origin`, thời gian, tiêu đề, `why`, `rejected`, `evidence`, `refs`, `stale`.
+- Tab `Thông tin brief`: chỉ hiện `slug`, `status`, tên project, `projectId`, `createdAt`, `updatedAt`, `readyAt`, `id` và nút Sửa brief. `context`, `out`, `open` hiện trong modal thông tin brief, không ở tab này.
+- Cột phải gồm khối `Tóm tắt` (trạng thái, project, số tiêu chí `đạt` trên tổng, `updatedAt`) và khối `Lượt chạy` (attempt, nhãn outcome, thời gian bắt đầu, `branch`; bấm mở màn chi tiết run).
 
 ### Màn chi tiết run
 
-- Header hiện chip `slug`, chip `Attempt #`, chip outcome, thời gian `startedAt` và `wrappedAt`, `task` và `why` từ `briefSnapshot`, `branch` và `cwd`.
-- Tab `Tiêu chí`: cùng nội dung item với tab verify của brief. Khi run đóng, tab này chỉ đọc.
+- Header gộp gồm nút `Quay lại brief`, tên session `slug` cùng nút mũi tên mở modal thông tin brief, và nhãn outcome của run (`đang mở` khi chưa đóng).
+- Tab `Tiêu chí`: cùng nội dung item với tab verify của brief, kèm `task` và `why` từ `briefSnapshot`, `branch` và `cwd` ở phần đầu tab. Khi run đóng, tab này chỉ đọc.
 - Tab `Quyết định`: journal của riêng run, cùng bộ lọc và card với journal brief.
-- Tab `Run & Session`: hiện `run.id`, `attempt`, `outcome`, `branch`, `cwd`, `host`, `startedAt`, `wrappedAt`, `verifyStates`, nhãn `briefSnapshot`, danh sách session gồm `opencodeSessionId`, `attachedAt`, `hostRef`, hoặc dòng `chưa có`.
-- Sidebar wrap: run đã đóng thì hiện `wrappedAt`; run đang mở thì có checkbox `Không có quyết định đáng ghi` (`declareEmpty`) và nút `Đóng run`. Lỗi wrap hiện issue list trong error block. Nút `Quay lại brief` mở brief của run.
+- Tab `Info`: hiện `run.id`, `attempt`, `outcome`, `branch`, `cwd`, `host`, `startedAt`, `wrappedAt`, `verifyStates`, nhãn `briefSnapshot`, danh sách session gồm `opencodeSessionId`, `attachedAt`, `hostRef`, hoặc dòng `chưa có`.
+- Cột phải gồm Wrap bản gọn (tiêu đề `Wrap`, checkbox `Không có quyết định đáng ghi`, nút `Đóng run`, danh sách issue) và khối `Run` (attempt, branch, thời gian bắt đầu, thời gian đóng). Run đã đóng thì Wrap chỉ hiện `wrappedAt`. Lỗi wrap hiện trong danh sách issue.
+
+## Bố cục và style
+
+Bố cục ba pane, token, header gộp, modal thông tin brief, tab mục, markdown, menu cỡ chữ và luật giữ khớp CSS nằm ở [DESIGN.md](../../DESIGN.md). Tài liệu này giữ hành vi: màn nào, tab nào, hiển thị gì và kiểm bằng gì.
 
 ## Luật sửa dữ liệu trên panel
 
@@ -108,7 +114,7 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 | `AC-1` | Migration v5 thêm `projects.name`, backfill đúng tên cho remote local, URL, SCP; `createProject` lưu `name` gửi lên hoặc suy từ remote; hai project trùng tên được chấp nhận | `bun test test/store/migrations.test.ts` và `bun test test/store/projects.test.ts` |
 | `AC-2` | `POST /api/projects` nhận `name`, `GET /api/projects` trả `name`; `runemark project create --name` ghi tên đó; `runemark open` tạo project mới với `name=basename(cwd)` và project đã có giữ nguyên `name` | `bun test test/server/api.test.ts` và bước thủ công: tạo project bằng `runemark project create --remote github.com/demo/app --name "Demo app"`, rồi chạy `runemark open` trong `/tmp/opencode/runemark-demo`, xem `GET /api/projects` |
 | `AC-3` | Panel hiện tên project ở card hàng đợi và tab `Thông tin brief`; project không có trong map hiện `projectId` | Bước thủ công: tạo hai project name `alpha`, `beta` cùng hai brief, mở `http://127.0.0.1:7878/`, hàng đợi hiện `alpha` và `beta`, mở brief thấy đúng tên project |
-| `AC-4` | Màn brief có đủ tab `Tiêu chí`, `Lượt chạy`, `Quyết định`, `Thông tin brief` với thông tin đã liệt kê; màn run có đủ tab `Tiêu chí`, `Quyết định`, `Run & Session` cùng sidebar wrap | Bước thủ công: mở một brief và một run trên panel, đối chiếu từng mục với mục `Các màn và tab` |
+| `AC-4` | Màn brief có đủ tab `Tiêu chí`, `Lượt chạy`, `Quyết định`, `Thông tin brief` với thông tin đã liệt kê; màn run có đủ tab `Tiêu chí`, `Quyết định`, `Info` cùng cột phụ wrap | Bước thủ công: mở một brief và một run trên panel, đối chiếu từng mục với mục `Các màn và tab` |
 | `AC-5` | Mọi route sửa của human thiếu dữ liệu bắt buộc trả `reason_required` hoặc `evidence_required`, không đổi dữ liệu và không ghi journal, trừ `đạt` chỉ cần evidence; agent token trên route human-only trả `human_only` | `bun test test/state/panel-edit.test.ts` và `bun test test/server/api.test.ts` |
 | `AC-6` | Khóa chỉ chặn agent: agent `verify_update` item khóa bị từ chối `verify_locked`; human sửa state/evidence/reason, định nghĩa hoặc xóa item khóa trực tiếp thành công và lock tự gỡ; unlock thủ công vẫn xóa `locked_at` và ghi `verify_unlocked` | `bun test test/state/panel-edit.test.ts` |
 | `AC-7` | Human đặt `đạt` chỉ cần evidence khác rỗng, không bắt buộc reason; `chưa-kiểm` và `chưa-đạt` vẫn cần reason khác rỗng; agent vẫn bị luật cũ giới hạn | `bun test test/state/panel-edit.test.ts` |
@@ -119,6 +125,15 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 | `AC-12` | Panel hiện badge khóa, nút Unlock có reason, dropdown trạng thái `Đạt` / `Chưa đạt` / `Chưa kiểm` cùng evidence/reason trực tiếp trên card verify, form sửa brief, form sửa `text`, `group`, form thêm và nút xóa verify; lưu thành công tải lại dữ liệu mới; run đã đóng chỉ đọc ở tab `Tiêu chí` | Bước thủ công: mở brief có mục group `agent` đang khóa, chọn `Chưa đạt` hoặc `Đạt` trực tiếp trên card, nhập evidence/reason và bấm Lưu kết quả; sau đó sửa `text` thành `moi`, thêm mục `V9`, xóa `V9`, sửa brief context; mỗi lần lưu thấy giá trị mới và journal có entry tương ứng |
 | `AC-13` | Nút `Done` chỉ hiện khi brief `ready`, có ít nhất 1 run và mọi run `outcome=wrapped`; bấm Done chuyển brief sang `done`, ghi journal `brief_changed`; brief `done` ẩn nút sửa, duyệt, bỏ và không tạo run mới | `bun test test/state/brief-done.test.ts`, `bun test test/server/api.test.ts` và bước thủ công: mở brief đủ điều kiện, bấm Done, thấy chip `done`; brief có run `abandoned` không hiện nút Done |
 | `AC-14` | Human đặt được trạng thái verify `Đạt`, `Chưa đạt`, `Chưa kiểm` trực tiếp từ dropdown trên card mà không cần mở form phụ hay unlock trước; chọn lại trạng thái hiện tại cập nhật được evidence/reason; ô không bắt buộc bị ẩn theo trạng thái chọn | `bun test test/state/panel-edit.test.ts` và bước thủ công: mở run có item `chưa-kiểm` đang khóa, chọn `Đạt`, chỉ thấy ô evidence, nhập evidence, bấm Lưu kết quả, item chuyển `đạt` và mất badge khóa; chọn `Chưa đạt` thấy cả evidence và reason |
+| `AC-15` | Nút mũi tên cạnh tên session mở modal thông tin brief; ba tab Context, Out, Open render Markdown bằng `marked v12.0.2` rồi lọc bằng `DOMPurify 3.1.6`; `script`, `iframe`, `style`, `form`, `object`, `embed`, `link`, `meta` và thuộc tính `style` bị chặn; liên kết có `target="_blank"` và `rel="noopener noreferrer"`; ảnh có `loading="lazy"`; Escape đóng modal | Bước thủ công: tạo brief có `context` chứa `## Bối cảnh`, `**đậm**`, `<script>window.rm=1</script>` và `[liên kết](https://example.com)`, mở brief, bấm nút mũi tên, tab Context thấy heading và chữ đậm đã render, `window.rm` không được đặt, liên kết có `target="_blank"`, Escape đóng modal |
+| `AC-16` | Menu cỡ chữ trên topbar có bốn mức Nhỏ, Vừa, Lớn, Rất lớn ứng với `--font-scale` 1.08, 1.2, 1.32, 1.44; mặc định Vừa 1.2; mức đã chọn lưu ở `localStorage` key `rm-font-size-v2` và giữ sau khi tải lại trang | Bước thủ công: mở menu `T`, chọn Lớn, tải lại trang, chữ nền lớn hơn và `localStorage.getItem("rm-font-size-v2")` trả mức đã chọn |
+| `AC-17` | Tab `Thông tin brief` chỉ hiện `slug`, `status`, tên project, `projectId`, `createdAt`, `updatedAt`, `readyAt`, `id` và nút Sửa brief; `context`, `out`, `open` chỉ hiện trong modal thông tin brief | Bước thủ công: mở brief, tab `Thông tin brief` không thấy `context`, `out`, `open`; mở modal thấy đủ ba tab |
+| `AC-18` | Panel dựng theo bố cục Khung: ba pane cuộn riêng, header gộp, tab dọc, modal trượt từ trên xuống, nút icon có `title` và `aria-label`; mọi custom property và mọi cặp `property: value` trong CSS panel có trong `test/fixtures/panel-style-khung.json` | `bun test test/server/panel-style.test.ts` và bước thủ công: đối chiếu panel với mock Khung ở 1440x900 và 390x844 |
+| `AC-19` | Màn hàng đợi không hiện rail trái danh sách brief; nội dung và cột `Tổng quan` rộng chiếm phần còn lại của viewport; màn brief và run vẫn có rail trái | Bước thủ công: mở `http://127.0.0.1:7879/`, không thấy cột danh sách brief bên trái, card giữa trang bắt đầu từ mép trái; mở một brief thấy rail trái trở lại |
+| `AC-20` | Icon trong nút icon của topbar nằm giữa nút theo cả hai chiều | Bước thủ công: mở panel, tâm icon của nút `T` và nút token trùng tâm nút |
+| `AC-21` | Kéo tay kéo mép phải rail hàng đợi hoặc mép trái cột phụ để đổi bề rộng; bề rộng lưu ở `localStorage` key `rm-rail-w` và `rm-side-w` và giữ sau khi tải lại; rail kẹp 160 đến 460px, cột phụ kẹp 200 đến 560px, nội dung giữ tối thiểu 320px; dưới 1020px ẩn tay kéo | Bước thủ công: mở một brief, kéo mép phải rail sang phải 60px, tải lại trang, rail vẫn rộng 296px và `localStorage.getItem("rm-rail-w")` là `296`; kéo mép trái cột Tóm tắt sang trái 40px, tải lại, cột vẫn giữ; màn 390x844 không có tay kéo |
+| `AC-22` | Modal thông tin brief là con của cột giữa, nằm trọn trong cột giữa cách mỗi bên 8px, không đè rail hay cột phụ kể cả khi kéo cột; lúc mở modal không nhảy vị trí, trượt từ trên xuống bằng `modal-drop-in`; dưới 1020px modal rộng sát mép 4px | Bước thủ công: mở brief, mở modal, đo vị trí modal ngay khi vừa mở và sau khi animation xong (trùng nhau), kéo rail rộng hết mức, modal không chạm rail và không chạm cột phụ; đặt 390x844, modal rộng sát mép 4px |
+| `AC-23` | Mở modal thì scrim chỉ phủ cột giữa; rail hàng đợi và cột phụ không bị phủ; dưới 1020px scrim phủ toàn màn hình dưới header | Bước thủ công: mở modal ở 1440x900, rail và cột Tóm tắt không tối đi, chỉ vùng nội dung tối và mờ; thu về 390x844, scrim phủ cả màn hình dưới header |
 
 ## Câu hỏi mở
 
