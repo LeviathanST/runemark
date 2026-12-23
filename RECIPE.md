@@ -55,6 +55,7 @@ Thứ tự này ở D36. Mỗi bước có một kiểm chứng riêng; bước 
 Mục lục ở [docs/index.md](docs/index.md).
 
 - Vì sao bỏ cách làm cũ: [docs/background.md](docs/background.md)
+- Bố cục và chuẩn thiết kế panel: [DESIGN.md](DESIGN.md)
 - Quyết định đã chốt: [docs/decisions.md](docs/decisions.md)
 - Kiến trúc và user story: [docs/architecture.md](docs/architecture.md)
 - Skill và tool: [docs/skills.md](docs/skills.md)

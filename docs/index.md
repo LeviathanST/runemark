@@ -16,3 +16,4 @@
 | [specs/state-machine.md](specs/state-machine.md) | Luật chuyển trạng thái, phân quyền, gate và wrap, đã chốt |
 | [specs/wrap-contract-hardening.md](specs/wrap-contract-hardening.md) | Evidence cho `đạt`, issue kind của wrap, `declareEmpty` human-only và khóa item sau `needs_user` |
 | [features/panel.md](features/panel.md) | Panel gồm màn nào, tab nào, hiển thị gì, human sửa được gì và journal ghi lại ra sao |
+| [../DESIGN.md](../DESIGN.md) | Bố cục, token, thành phần và luật giữ khớp thiết kế panel |
