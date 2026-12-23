@@ -48,7 +48,7 @@ Không thêm bảng mới so với spec store. Spec này dùng thêm các sự k
 
 1. Agent cập nhật mục nhóm agent bằng bằng chứng chạy thật.
 2. Mục nhóm human: agent chỉ trình, chuyển `chờ-human` hoặc `chưa-đạt` kèm bằng chứng và reason.
-3. Human chốt mục human thành `đạt` hoặc `chưa-kiểm` kèm xác nhận.
+3. Human chốt mục human thành một trong ba trạng thái final `đạt`, `chưa-đạt`, `chưa-kiểm` kèm xác nhận; human cũng sửa được item đang khóa trực tiếp, lần sửa thành công tự gỡ khóa.
 4. `wrap_request` kiểm tra mọi mục và trả lỗi có cấu trúc nếu thiếu. Lỗi thuộc loại cần nội dung thì agent thông báo cho user hội ý, không tự điền.
 5. Đủ điều kiện thì run đóng: ghi `verify_states`, `wrapped_at`, `outcome=wrapped`, sự kiện `run_wrapped`.
 
@@ -59,6 +59,13 @@ Không thêm bảng mới so với spec store. Spec này dùng thêm các sự k
 3. Remote lạ nhưng `root_commit` trùng project đã có: server ghi gợi ý, panel hiện prompt gộp. Chưa gộp thì chưa tạo brief cho lần gọi này.
 4. Human xác nhận gộp: remote mới thành canonical, remote cũ thành alias. Human từ chối: tạo project mới tách riêng.
 
+### UC-5: Đánh dấu brief done
+
+1. Human gọi `markBriefDone(briefId, actor)` trên brief `ready`.
+2. Server từ chối nếu brief không ở `ready` (`brief_not_ready`), chưa có run nào hoặc có run `outcome` khác `wrapped` (`brief_runs_not_wrapped`).
+3. Hợp lệ thì brief chuyển `done`, ghi journal `brief_changed` origin human với `decision="brief marked done"`.
+4. Brief `done` từ chối mọi sửa brief, sửa verify, unlock, drop và tạo run mới.
+
 ## Hợp đồng API / interface
 
 Các phép toán nội bộ mà tầng transport bước sau phải gọi, không tự kiểm tra lại:
@@ -66,19 +73,20 @@ Các phép toán nội bộ mà tầng transport bước sau phải gọi, khôn
 | Phép toán | Điều kiện |
 |---|---|
 | `approveBrief(briefId, actor)`, `dropBrief(briefId, actor)` | Chỉ actor human |
-| `updateBrief(briefId, patch, actor, reason?)` | Theo luật UC-2 |
+| `markBriefDone(briefId, actor)` | Chỉ actor human; theo UC-5 |
+| `updateBrief(briefId, patch, actor, reason?)` | Theo luật UC-2; brief `done` bị từ chối |
 | `editBriefByHuman(briefId, patch, reason, actor)` | Human, luôn cần reason, ghi `brief_changed`; theo [features/panel.md](../features/panel.md) |
 | `addVerifyItem(briefId, input, reason, actor)`, `editVerifyDefinition(itemId, patch, reason, actor)`, `deleteVerifyItem(itemId, reason, actor)` | Human, luôn cần reason, ghi `brief_changed` và `verify_code_duplicate` khi trùng code; theo [features/panel.md](../features/panel.md) |
 | `startRun(briefId, actor, meta?)` | Brief phải ready, chưa có run chưa wrap |
 | `attachSessionToRun(runId, sessionId, hostRef)` | Run chưa đóng |
 | `addAgentJournal(...)` | Type agent bắt buộc decision, why, refs; type `decision` bắt buộc rejected |
-| `transitionVerify(itemId, to, payload, actor)` | Theo bảng chuyển trạng thái và ma trận quyền; actor human cần `reason` khác rỗng |
+| `transitionVerify(itemId, to, payload, actor)` | Theo bảng chuyển trạng thái và ma trận quyền; actor human chọn được ba trạng thái final và tự gỡ khóa; `đạt` cần evidence, `chưa-đạt` cần evidence và reason, `chưa-kiểm` cần reason |
 | `wrapRun(runId, actor, options?)` | Theo luật wrap bên dưới, hoặc trả lỗi có cấu trúc |
 | `unlockVerifyItem(itemId, reason, actor)` | Chỉ actor human, reason khác rỗng, item đang khóa |
 | `abandonRun(runId, reason, actor)` | Chỉ actor human |
 | `resolveProject(gitInfo, actor)` | Theo UC-4, có thể trả gợi ý gộp thay vì project |
 
-Quyền có hai vai: `human` từ panel, `agent` từ token máy. Mọi phép toán đổi trạng thái đều nhận actor và bị kiểm tra ở tầng này, transport không tự quyết.
+Quyền có hai vai: `human` từ panel, `agent` từ token máy. Mọi phép toán đổi trạng thái đều nhận actor và bị kiểm tra ở tầng này, transport không tự quyết. Brief `dropped` hoặc `done` bị từ chối ở mọi phép toán sửa brief, sửa verify, unlock và drop.
 
 ### Bảng chuyển verify
 
@@ -92,9 +100,10 @@ Nhóm agent:
 Nhóm human:
 
 - Agent chỉ được đặt `chờ-human` và `chưa-đạt` kèm bằng chứng và reason.
-- Human đặt `đạt` và `chưa-kiểm` kèm xác nhận.
+- Human đặt được `đạt`, `chưa-đạt` hoặc `chưa-kiểm` từ mọi trạng thái, kể cả chọn lại trạng thái hiện tại để cập nhật evidence/reason.
 - Human đóng mục bằng `chưa-đạt` kèm reason tại wrap review cũng hợp lệ.
-- Mọi chuyển trạng thái do human cần `reason` khác rỗng; thiếu trả `reason_required`.
+- Human đặt `đạt` cần evidence khác rỗng, không bắt buộc reason; `chưa-đạt` cần evidence và reason; `chưa-kiểm` cần reason.
+- Khóa verify chỉ chặn agent; human sửa item đang khóa trực tiếp được và lần sửa thành công xóa `locked_at`. Agent gọi `verify_update` trên item khóa vẫn nhận `verify_locked`.
 
 ### Luật wrap
 
@@ -107,7 +116,7 @@ Wrap hợp lệ khi đồng thời:
 Lỗi wrap trả về danh sách có cấu trúc, mỗi lỗi gồm `code`, `item_id` nếu có, `kind`, `message`:
 
 - `kind=self_fixable`: thiếu bằng chứng từ lệnh chạy, gồm `verify_evidence_missing`; agent tự chạy bổ sung rồi gọi lại; issue này không khóa item.
-- `kind=needs_user`: thiếu nội dung, thiếu reason có ý nghĩa, hoặc mục human chưa chốt; issue có `item_id` khóa item cho tới khi human unlock. Xem chi tiết ở [wrap-contract-hardening.md](wrap-contract-hardening.md).
+- `kind=needs_user`: thiếu nội dung, thiếu reason có ý nghĩa, hoặc mục human chưa chốt; issue có `item_id` khóa item với agent cho tới khi human unlock hoặc human sửa item trực tiếp. Human vẫn xem và sửa được item đang khóa. Xem chi tiết ở [wrap-contract-hardening.md](wrap-contract-hardening.md).
 
 Sự kiện hệ thống server tự ghi, theo nhóm:
 
@@ -133,6 +142,8 @@ Sự kiện hệ thống server tự ghi, theo nhóm:
 | `AC-12` | Remote lạ trùng root commit trả gợi ý gộp alias, chưa tạo project mới cho tới khi human xác nhận | `bun test test/state/alias.test.ts` |
 | `AC-13` | Purge brief do agent token gọi bị từ chối | `bun test test/state/purge-authz.test.ts` |
 | `AC-14` | Gợi ý gộp alias ghi `alias_suggestion` với `project_id` và `brief_id` null; xác nhận gộp ghi `alias_confirmed` cùng dạng | `bun test test/state/alias.test.ts` |
+| `AC-15` | Brief chỉ chuyển `done` từ `ready` khi có ít nhất 1 run và mọi run `outcome=wrapped`; run `abandoned` chặn điều kiện; brief `done` từ chối sửa, drop và tạo run mới | `bun test test/state/brief-done.test.ts` và `bun test test/server/api.test.ts` |
+| `AC-16` | Human đặt được một trong ba trạng thái final từ mọi trạng thái, kể cả chọn lại trạng thái hiện tại; human sửa item khóa trực tiếp và lock tự gỡ; agent vẫn bị `verify_locked` | `bun test test/state/panel-edit.test.ts` và `bun test test/server/api.test.ts` |
 
 ## Câu hỏi mở
 

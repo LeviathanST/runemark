@@ -21,7 +21,7 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 
 ## Phạm vi
 
-- Trong: màn token, hàng đợi, chi tiết brief, chi tiết run; hiển thị tên project; sửa brief; thêm, sửa, xóa mục verify; unlock; verdict; wrap; route HTTP và journal đi kèm.
+- Trong: màn token, hàng đợi, chi tiết brief, chi tiết run; hiển thị tên project; sửa brief; thêm, sửa, xóa mục verify; unlock; verdict; wrap; đánh dấu brief done; route HTTP và journal đi kèm.
 - Ngoài: đổi tên hay xóa project, trang quản lý project, UI alias, port panel sang SolidJS, auth ngoài human token, websocket, sửa hoặc xóa journal, đổi `code` của verify item, sửa metadata của run, nút abandon run trên panel.
 
 ## Mô hình dữ liệu
@@ -30,8 +30,9 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 - Migration v5 điền `name` cho row cũ từ `canonical_remote`: bỏ tiền tố `local:` và lấy basename đường dẫn với remote local; bỏ đuôi `.git` và lấy đoạn cuối với remote URL hoặc SCP; nếu rỗng thì giữ `canonical_remote`. Hàm thuần `defaultProjectName(remote)` sở hữu quy tắc này.
 - Verify item dùng các cột sẵn có của `verify_items`: `code`, `group_name`, `text`, `state`, `evidence`, `reason`, `locked_at`, `updated_at`. Không thêm bảng hay cột mới cho verify.
 - `code` của verify item bất biến. `group` chỉ nhận `agent` hoặc `human`. Item đang `chờ-human` không đổi sang group `agent` được.
+- Brief có thêm trạng thái `done`. Brief chỉ được đánh dấu done từ `ready`, khi có ít nhất 1 run và mọi run đều có `outcome=wrapped`; run `abandoned` chặn điều kiện này. Brief `done` là read-only và không tạo run mới.
 - Không thêm journal type. Journal row của thao tác sửa trên panel có `origin=human`:
-  - `verify_changed`: `why` là reason human nhập, `evidence` là JSON `{ itemId, to }`.
+  - `verify_changed`: `why` là reason human nhập nếu có, `evidence` là JSON `{ itemId, to }`.
   - `verify_unlocked`: `decision` là reason human nhập, `evidence` là JSON `{ itemId }`.
   - `brief_changed` cho sửa brief: `decision` là reason, `evidence` là JSON `{ fields }`.
   - `brief_changed` cho thêm verify: `decision` là reason, `evidence` là JSON `{ action: "verify_added", itemId, code, group }`.
@@ -55,11 +56,11 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 ### Màn chi tiết brief
 
 - Header hiện tag `slug`, tag `status`, tên project, thời gian `updatedAt` và `readyAt`, tiêu đề `task`, mô tả `why`.
-- Tab `Tiêu chí` (`verify`): danh sách verify item theo thứ tự `code` tăng dần. Mỗi item hiện `code`, `text`, `group`, chip `state`, `updatedAt`, `evidence`, `reason`, badge khóa khi `lockedAt` khác null.
+- Tab `Tiêu chí` (`verify`): danh sách verify item theo thứ tự `code` tăng dần. Mỗi item hiện `code`, `text`, `group`, chip `state`, `updatedAt`, `evidence`, `reason`, badge khóa khi `lockedAt` khác null. Khi run đang mở, mỗi item hiện dropdown trạng thái `Đạt` / `Chưa đạt` / `Chưa kiểm` và nút `Lưu kết quả`; không cần bấm `Sửa kết quả` trước. Ô input chỉ hiện theo trạng thái chọn: `Đạt` hiện evidence; `Chưa đạt` hiện evidence và reason; `Chưa kiểm` hiện reason.
 - Tab `Lượt chạy` (`runs`): card run gồm `attempt`, `branch`, `id`, `startedAt`, nhãn outcome; bấm card mở màn chi tiết run.
 - Tab `Quyết định` (`journal`): bộ lọc `Tất cả`, `Quyết định`, `Hành động`, `Lỗi` kèm số đếm; mỗi card hiện chip `type`, chip `origin`, thời gian, tiêu đề, `why`, `rejected`, `evidence`, `refs`, `stale`.
 - Tab `Thông tin brief` (`info`): hiện `slug`, `status`, tên project, `context`, `out`, `open`, `createdAt`, `updatedAt`, `readyAt`, `id`; có form sửa brief.
-- Sidebar gồm tab có số đếm và các nút `Duyệt brief` khi brief `draft`, `Bỏ brief`, `Về hàng đợi`.
+- Sidebar gồm tab có số đếm và các nút `Duyệt brief` khi brief `draft`, `Done` khi brief `ready` có ít nhất 1 run và mọi run `outcome=wrapped`, `Bỏ brief` khi brief chưa `done`, `Về hàng đợi`.
 
 ### Màn chi tiết run
 
@@ -71,16 +72,17 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 
 ## Luật sửa dữ liệu trên panel
 
-1. Mọi thao tác sửa của human trên panel gửi `reason` khác rỗng: sửa brief, thêm, sửa, xóa mục verify, đổi state, evidence, reason, và unlock. Panel chặn tại client khi reason rỗng; server cũng từ chối `reason_required` và không đổi dữ liệu, không ghi journal.
-2. Mọi thao tác sửa thành công ghi journal `origin=human` với reason trong `decision` hoặc `why` theo bảng ở Mô hình dữ liệu. Journal không sửa và không xóa.
-3. Mục verify đang khóa từ chối mọi sửa state, evidence, reason, `text`, `group` và xóa cho tới khi human unlock. Unlock cần reason và ghi `verify_unlocked`.
-4. Brief `dropped` từ chối mọi sửa brief và sửa verify.
+1. Mọi thao tác sửa của human trên panel gửi `reason` khác rỗng, trừ việc đặt verify sang `đạt` (chỉ cần evidence): sửa brief, thêm, sửa, xóa mục verify, đổi state sang `chưa-đạt` hoặc `chưa-kiểm`, sửa evidence, reason, và unlock. Panel chặn tại client khi thiếu dữ liệu bắt buộc; server từ chối `reason_required` hoặc `evidence_required` và không đổi dữ liệu, không ghi journal.
+2. Mọi thao tác sửa thành công ghi journal `origin=human` với reason trong `decision` hoặc `why` nếu có theo bảng ở Mô hình dữ liệu. Journal không sửa và không xóa.
+3. Khóa verify chỉ chặn agent. Human sửa trực tiếp state, evidence, reason, `text`, `group` hoặc xóa mục đang khóa được mà không cần unlock; lần sửa thành công tự gỡ `locked_at`. Unlock thủ công vẫn giữ để human cho agent thử lại; unlock cần reason và ghi `verify_unlocked`.
+4. Brief `dropped` hoặc `done` từ chối mọi sửa brief, sửa verify, unlock và drop; brief `done` cũng từ chối tạo run mới.
 5. Brief `draft`: sửa giữ `draft`, vẫn ghi journal.
 6. Brief `ready` và không có run active: sửa brief hoặc verify đưa brief về `draft` với `ready_at` null.
 7. Brief có run active: sửa brief hoặc verify giữ brief `ready`, không đổi `brief_snapshot` của run. `pointerForRun` thấy khác snapshot thì thêm dòng `Brief changed after gate: escalate material changes to the human before continuing.`
-8. `POST /api/verify/:id` từ human bắt buộc `reason` khác rỗng và theo `HUMAN_TRANSITIONS` hiện có; evidence vẫn bắt buộc cho `đạt` và `chưa-đạt`. Agent giữ luật cũ của mình.
-9. Panel hiện control sửa state, evidence, reason chỉ khi run đang mở. Form sửa brief, sửa định nghĩa, thêm và xóa verify hiện theo trạng thái brief và quyền human.
-10. Phía agent không đổi: không có MCP tool sửa định nghĩa, thêm, xóa hay unlock verify. Agent xin human sửa qua lỗi `needs_user` hoặc báo trực tiếp.
+8. `POST /api/verify/:id` từ human: chọn được một trong ba trạng thái final `đạt`, `chưa-đạt`, `chưa-kiểm` từ mọi trạng thái, kể cả chọn lại trạng thái hiện tại để cập nhật evidence/reason. `đạt` cần evidence khác rỗng, không bắt buộc reason; `chưa-đạt` cần evidence và reason khác rỗng; `chưa-kiểm` cần reason khác rỗng. Agent giữ luật cũ của mình.
+9. Panel hiện dropdown kết quả và ô evidence/reason trên card verify khi run đang mở. Form sửa brief, sửa định nghĩa, thêm và xóa verify hiện theo trạng thái brief và quyền human.
+10. Phía agent không đổi: không có MCP tool sửa định nghĩa, thêm, xóa hay unlock verify; agent gọi `verify_update` trên item đang khóa vẫn bị từ chối `verify_locked`. Agent xin human sửa qua lỗi `needs_user` hoặc báo trực tiếp.
+11. `POST /api/briefs/:id/done` chỉ actor human gọi được; gọi `markBriefDone`; brief phải ở `ready`, có ít nhất 1 run và mọi run `outcome=wrapped`. Thiếu điều kiện trả `brief_not_ready` hoặc `brief_runs_not_wrapped`. Thành công ghi journal `brief_changed` origin human với `decision="brief marked done"`.
 
 ## Hợp đồng API / interface
 
@@ -92,8 +94,10 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 - `POST /api/briefs/:id/verify`: human-only, body `{ code, group, text, reason }`; gọi `addVerifyItem`. Mã trùng trong brief trả `verify_code_duplicate`.
 - `POST /api/verify/:id/edit`: human-only, body `{ text?, group?, reason }`; gọi `editVerifyDefinition`. Thiếu cả `text` lẫn `group` bị từ chối; giá trị trùng hiện tại thì trả item hiện tại, không ghi journal.
 - `DELETE /api/verify/:id`: human-only, body `{ reason }`; gọi `deleteVerifyItem`.
-- `POST /api/verify/:id`: human token cần `reason`; gọi `transitionVerify`.
+- `POST /api/verify/:id`: human token cần `reason`; gọi `transitionVerify`; human chọn được `đạt`, `chưa-đạt`, `chưa-kiểm` từ mọi trạng thái và item khóa tự gỡ sau khi lưu.
 - `POST /api/verify/:id/unlock`: human-only, body `{ reason }`; gọi `unlockVerifyItem`.
+- `POST /api/briefs/:id/done`: human-only, body rỗng; gọi `markBriefDone`.
+- `runemark brief done <id>`: gọi route done.
 - `POST /api/briefs/:id/approve`, `POST /api/briefs/:id/drop`, `POST /api/runs/:id/wrap`, `DELETE /api/briefs/:id`: giữ contract hiện có.
 - Panel không thêm route riêng; mọi thao tác đi qua các route trên bằng human token.
 
@@ -105,14 +109,16 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 | `AC-2` | `POST /api/projects` nhận `name`, `GET /api/projects` trả `name`; `runemark project create --name` ghi tên đó; `runemark open` tạo project mới với `name=basename(cwd)` và project đã có giữ nguyên `name` | `bun test test/server/api.test.ts` và bước thủ công: tạo project bằng `runemark project create --remote github.com/demo/app --name "Demo app"`, rồi chạy `runemark open` trong `/tmp/opencode/runemark-demo`, xem `GET /api/projects` |
 | `AC-3` | Panel hiện tên project ở card hàng đợi và tab `Thông tin brief`; project không có trong map hiện `projectId` | Bước thủ công: tạo hai project name `alpha`, `beta` cùng hai brief, mở `http://127.0.0.1:7878/`, hàng đợi hiện `alpha` và `beta`, mở brief thấy đúng tên project |
 | `AC-4` | Màn brief có đủ tab `Tiêu chí`, `Lượt chạy`, `Quyết định`, `Thông tin brief` với thông tin đã liệt kê; màn run có đủ tab `Tiêu chí`, `Quyết định`, `Run & Session` cùng sidebar wrap | Bước thủ công: mở một brief và một run trên panel, đối chiếu từng mục với mục `Các màn và tab` |
-| `AC-5` | Mọi route sửa của human thiếu `reason` trả `reason_required`, không đổi dữ liệu và không ghi journal; agent token trên route human-only trả `human_only` | `bun test test/state/panel-edit.test.ts` và `bun test test/server/api.test.ts` |
-| `AC-6` | Mục khóa từ chối sửa state, evidence, reason, `text`, `group` và xóa cho tới khi human unlock kèm reason; unlock xóa `locked_at` và ghi `verify_unlocked` | `bun test test/state/panel-edit.test.ts` |
-| `AC-7` | Human sửa state, evidence, reason của mục group agent theo `HUMAN_TRANSITIONS` thành công, journal là `verify_changed` origin human với `why` là reason; agent vẫn bị luật cũ giới hạn | `bun test test/state/panel-edit.test.ts` |
+| `AC-5` | Mọi route sửa của human thiếu dữ liệu bắt buộc trả `reason_required` hoặc `evidence_required`, không đổi dữ liệu và không ghi journal, trừ `đạt` chỉ cần evidence; agent token trên route human-only trả `human_only` | `bun test test/state/panel-edit.test.ts` và `bun test test/server/api.test.ts` |
+| `AC-6` | Khóa chỉ chặn agent: agent `verify_update` item khóa bị từ chối `verify_locked`; human sửa state/evidence/reason, định nghĩa hoặc xóa item khóa trực tiếp thành công và lock tự gỡ; unlock thủ công vẫn xóa `locked_at` và ghi `verify_unlocked` | `bun test test/state/panel-edit.test.ts` |
+| `AC-7` | Human đặt `đạt` chỉ cần evidence khác rỗng, không bắt buộc reason; `chưa-kiểm` và `chưa-đạt` vẫn cần reason khác rỗng; agent vẫn bị luật cũ giới hạn | `bun test test/state/panel-edit.test.ts` |
 | `AC-8` | Human sửa `text`/`group` qua route edit thành công, `code` không đổi; `text` rỗng bị từ chối; đổi `chờ-human` sang `agent` bị từ chối `invalid_group_state`; journal là `brief_changed` với `action=verify_edited` | `bun test test/state/panel-edit.test.ts` |
 | `AC-9` | Human thêm verify item có reason thành công và ghi `brief_changed` với `action=verify_added`; mã trùng bị từ chối `verify_code_duplicate` | `bun test test/state/panel-edit.test.ts` |
-| `AC-10` | Human xóa verify item có reason thành công và ghi `brief_changed` với `action=verify_deleted`; item khóa bị từ chối tới khi unlock | `bun test test/state/panel-edit.test.ts` |
+| `AC-10` | Human xóa verify item có reason thành công và ghi `brief_changed` với `action=verify_deleted`; xóa item khóa cũng thành công | `bun test test/state/panel-edit.test.ts` |
 | `AC-11` | Human sửa brief có reason thành công và ghi `brief_changed`; draft giữ draft; ready không active về draft; active giữ ready, snapshot không đổi và `pointerForRun` có dòng `Brief changed after gate` | `bun test test/state/panel-edit.test.ts` và `bun test test/pointer.test.ts` |
-| `AC-12` | Panel hiện badge khóa, nút Unlock có reason, form sửa brief, form sửa state, evidence, reason, form sửa `text`, `group`, form thêm và nút xóa verify; lưu thành công tải lại dữ liệu mới; run đã đóng chỉ đọc ở tab `Tiêu chí` | Bước thủ công: mở brief có mục group `agent` đang khóa, unlock với reason `unlock de sua`, sửa `text` thành `moi`, thêm mục `V9`, xóa `V9`, sửa brief context, mỗi lần bấm lưu đều thấy giá trị mới và journal có entry tương ứng |
+| `AC-12` | Panel hiện badge khóa, nút Unlock có reason, dropdown trạng thái `Đạt` / `Chưa đạt` / `Chưa kiểm` cùng evidence/reason trực tiếp trên card verify, form sửa brief, form sửa `text`, `group`, form thêm và nút xóa verify; lưu thành công tải lại dữ liệu mới; run đã đóng chỉ đọc ở tab `Tiêu chí` | Bước thủ công: mở brief có mục group `agent` đang khóa, chọn `Chưa đạt` hoặc `Đạt` trực tiếp trên card, nhập evidence/reason và bấm Lưu kết quả; sau đó sửa `text` thành `moi`, thêm mục `V9`, xóa `V9`, sửa brief context; mỗi lần lưu thấy giá trị mới và journal có entry tương ứng |
+| `AC-13` | Nút `Done` chỉ hiện khi brief `ready`, có ít nhất 1 run và mọi run `outcome=wrapped`; bấm Done chuyển brief sang `done`, ghi journal `brief_changed`; brief `done` ẩn nút sửa, duyệt, bỏ và không tạo run mới | `bun test test/state/brief-done.test.ts`, `bun test test/server/api.test.ts` và bước thủ công: mở brief đủ điều kiện, bấm Done, thấy chip `done`; brief có run `abandoned` không hiện nút Done |
+| `AC-14` | Human đặt được trạng thái verify `Đạt`, `Chưa đạt`, `Chưa kiểm` trực tiếp từ dropdown trên card mà không cần mở form phụ hay unlock trước; chọn lại trạng thái hiện tại cập nhật được evidence/reason; ô không bắt buộc bị ẩn theo trạng thái chọn | `bun test test/state/panel-edit.test.ts` và bước thủ công: mở run có item `chưa-kiểm` đang khóa, chọn `Đạt`, chỉ thấy ô evidence, nhập evidence, bấm Lưu kết quả, item chuyển `đạt` và mất badge khóa; chọn `Chưa đạt` thấy cả evidence và reason |
 
 ## Câu hỏi mở
 

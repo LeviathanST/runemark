@@ -28,7 +28,7 @@ Store là nguồn sự thật duy nhất của runemark: brief, run, journal và
 |---|---|---|
 | `projects` | `id`, `name`, `canonical_remote`, `root_commit`, `created_at`, `updated_at` | `canonical_remote` unique; `name` không unique, mặc định suy từ `canonical_remote` |
 | `project_aliases` | `project_id`, `remote_url`, `created_at` | `remote_url` unique |
-| `briefs` | `id`, `project_id`, `slug`, `status`, `task`, `why`, `context`, `out`, `open`, `created_at`, `updated_at`, `ready_at` | unique(`project_id`, `slug`); status là `draft`, `ready`, `dropped` |
+| `briefs` | `id`, `project_id`, `slug`, `status`, `task`, `why`, `context`, `out`, `open`, `created_at`, `updated_at`, `ready_at` | unique(`project_id`, `slug`); status là `draft`, `ready`, `dropped`, `done` |
 | `runs` | `id`, `brief_id`, `attempt`, `brief_snapshot`, `verify_states`, `started_at`, `wrapped_at`, `outcome`, `cwd`, `branch`, `host`, `machine_id` | unique(`brief_id`, `attempt`); `brief_snapshot` là JSON chụp nội dung brief đã duyệt; `verify_states` là JSON chụp lúc wrap, null cho tới khi wrap |
 | `run_sessions` | `run_id`, `opencode_session_id`, `host_ref`, `attached_at` | primary key(`run_id`, `opencode_session_id`) |
 | `journal` | `id`, `project_id`, `brief_id`, `run_id`, `type`, `origin`, `refs`, `decision`, `why`, `rejected`, `evidence`, `created_at` | đúng một trong `brief_id` hoặc `project_id`; `refs` là mảng chuỗi; entry của agent bắt buộc `decision` và `why`; type `decision` bắt buộc thêm `rejected` |
@@ -67,13 +67,14 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 
 - Schema version lưu trong `pragma user_version`.
 - Migration áp theo thứ tự tăng dần lúc khởi động, mỗi bước trong một transaction riêng.
+- Migration v6 mở `CHECK` của `briefs.status` để nhận `done`; dữ liệu briefs, runs, verify_items và journal giữ nguyên.
 - Đã áp thì không quay lui tự động. Lý do và cách khôi phục nằm ở backup, thuộc câu hỏi mở bên dưới.
 
 ## Acceptance criteria
 
 | ID | Điều kiện | Cách kiểm |
 |---|---|---|
-| `AC-1` | DB trống khởi tạo lên schema version 5 gồm đủ chín bảng và các unique đã liệt kê | `bun test test/store/schema.test.ts` |
+| `AC-1` | DB trống khởi tạo lên schema version 6 gồm đủ chín bảng, các unique đã liệt kê và `briefs.status` nhận `done` | `bun test test/store/schema.test.ts` và `bun test test/store/migrations.test.ts` |
 | `AC-2` | Purge một brief xoá brief đó cùng runs, run_sessions, journal rows và verify items của nó, không đụng brief khác | `bun test test/store/purge.test.ts` |
 | `AC-3` | Slug trùng trong cùng project bị từ chối, slug khác project được chấp nhận | `bun test test/store/briefs.test.ts` |
 | `AC-4` | Hai run của cùng brief không có cùng số `attempt` | `bun test test/store/runs.test.ts` |

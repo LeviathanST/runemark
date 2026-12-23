@@ -27,8 +27,8 @@ Chốt contract server sau khi trace model free lộ các đường bypass: agen
 
 ## Mô hình dữ liệu
 
-- `verify_items` thêm cột `locked_at` kiểu timestamp nullable. `locked_at` khác null nghĩa là item đang khóa với mọi `verify_update` cho tới khi human gọi unlock.
-- Khóa gắn với item, không tự gỡ khi run wrap, abandon hay mở attempt mới. Human unlock là cách duy nhất gỡ khóa.
+- `verify_items` thêm cột `locked_at` kiểu timestamp nullable. `locked_at` khác null nghĩa là item đang khóa với `verify_update` của agent cho tới khi human gọi unlock hoặc human sửa trực tiếp.
+- Khóa gắn với item, không tự gỡ khi run wrap, abandon hay mở attempt mới. Human unlock hoặc lần sửa trực tiếp của human là cách gỡ khóa; agent không gỡ được.
 - Journal có thêm event hệ thống `verify_unlocked`: `type=verify_unlocked`, `origin=human`, `decision` là reason của human, `evidence` chứa `{ itemId }`, gắn `brief_id` và `run_id` của run hiện có nếu có.
 - Không thêm bảng. Migration thêm cột nullable, dữ liệu cũ có `locked_at` null.
 
@@ -37,8 +37,8 @@ Chốt contract server sau khi trace model free lộ các đường bypass: agen
 ### UC-1: Cập nhật verify item
 
 1. Mọi chuyển trạng thái sang `đạt` phải có `evidence` khác rỗng. Thiếu evidence trả lỗi `evidence_required`, `kind=self_fixable`, không đổi state, evidence hay reason.
-2. Mọi `verify_update` trên item có `locked_at` khác null bị từ chối với `code=verify_locked`, `kind=needs_user`, không đổi dữ liệu và không ghi journal.
-3. Các luật chuyển trạng thái và phân quyền hiện có giữ nguyên.
+2. Mọi `verify_update` của agent trên item có `locked_at` khác null bị từ chối với `code=verify_locked`, `kind=needs_user`, không đổi dữ liệu và không ghi journal. Human sửa item đang khóa trực tiếp được (state/evidence/reason, định nghĩa hoặc xóa); lần sửa thành công xóa `locked_at`.
+3. Các luật chuyển trạng thái và phân quyền hiện có giữ nguyên, trừ việc human chọn được một trong ba trạng thái final `đạt`, `chưa-đạt`, `chưa-kiểm` từ mọi trạng thái.
 
 ### UC-2: Wrap và khóa item
 
@@ -51,7 +51,7 @@ Chốt contract server sau khi trace model free lộ các đường bypass: agen
 ### UC-3: Human unlock và human declare empty
 
 1. `unlockVerifyItem(itemId, reason, actor)` chỉ actor human được gọi; reason bắt buộc khác rỗng; item phải đang khóa. Thiếu quyền hoặc thiếu reason bị từ chối, không gỡ khóa.
-2. Human unlock ghi journal `verify_unlocked`, xóa `locked_at`; sau đó agent hoặc human có thể `verify_update` item đó theo luật chuyển trạng thái hiện có.
+2. Human unlock ghi journal `verify_unlocked`, xóa `locked_at`; sau đó agent hoặc human có thể `verify_update` item đó theo luật chuyển trạng thái hiện có. Human sửa item đang khóa trực tiếp cũng gỡ `locked_at` mà không cần gọi unlock riêng.
 3. `declareEmpty` chỉ human được dùng qua panel hoặc HTTP route của human. MCP `wrap_request` chỉ còn `runId`, không có tham số `declareEmpty`; handler không truyền `declareEmpty` vào `wrapRun`. Nếu actor agent gọi HTTP wrap với `declareEmpty=true`, server từ chối `code=human_only`, `kind=needs_user`.
 4. Human `declareEmpty=true` giữ luật hiện tại: chỉ dùng khi run chưa có journal entry của agent; ghi `wrap_declared_empty` origin human.
 
@@ -67,7 +67,7 @@ Chốt contract server sau khi trace model free lộ các đường bypass: agen
 | ID | Điều kiện | Cách kiểm |
 | --- | --- | --- |
 | `AC-1` | `verify_update` chuyển sang `đạt` với evidence rỗng bị từ chối, state và evidence không đổi | `bun test test/state/wrap-contract.test.ts` |
-| `AC-2` | `verify_update` chuyển sang `đạt` có evidence khác rỗng thành công ở nhóm agent; ở nhóm human cần thêm reason khác rỗng | `bun test test/state/wrap-contract.test.ts` và `bun test test/state/panel-edit.test.ts` |
+| `AC-2` | `verify_update` chuyển sang `đạt` có evidence khác rỗng thành công ở cả hai nhóm; human không bắt buộc reason cho `đạt` | `bun test test/state/wrap-contract.test.ts` và `bun test test/state/panel-edit.test.ts` |
 | `AC-3` | `wrapRun` trả `self_fixable` cho `verify_evidence_missing` và `needs_user` cho sáu code còn lại trong UC-2 | `bun test test/state/wrap-contract.test.ts` |
 | `AC-4` | Wrap bị từ chối bởi issue `needs_user` có `itemId` đặt `locked_at`; issue `self_fixable` không đặt | `bun test test/state/wrap-contract.test.ts` |
 | `AC-5` | Agent gọi `verify_update` trên item đang khóa bị từ chối `verify_locked`, không đổi dữ liệu | `bun test test/state/wrap-contract.test.ts` |
@@ -76,6 +76,7 @@ Chốt contract server sau khi trace model free lộ các đường bypass: agen
 | `AC-8` | Human unlock có reason xóa `locked_at`, ghi `verify_unlocked` origin human, sau đó agent `verify_update` được | `bun test test/state/wrap-contract.test.ts` |
 | `AC-9` | MCP `wrap_request` schema chỉ có `runId`, không có `declareEmpty`; agent gọi HTTP wrap với `declareEmpty=true` bị từ chối `human_only`; human `declareEmpty=true` khi journal rỗng đóng run và ghi `wrap_declared_empty` | `bun test test/server/api.test.ts` và `bun test test/state/wrap-contract.test.ts` |
 | `AC-10` | Human `declareEmpty=true` khi run đã có agent journal bị từ chối `journal_not_empty`, run không đóng và không ghi `wrap_declared_empty` | `bun test test/state/wrap-contract.test.ts` |
+| `AC-11` | Human sửa trực tiếp item đang khóa thành công và xóa `locked_at`; agent gọi `verify_update` trên item khóa vẫn bị từ chối `verify_locked` | `bun test test/state/panel-edit.test.ts` và `bun test test/server/api.test.ts` |
 
 ## Câu hỏi mở
 

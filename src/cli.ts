@@ -94,7 +94,7 @@ function printHelp(): void {
   console.log("");
   console.log(paint("1", "HUMAN STORE"));
   console.log(line("brief list|show|create", "read or create briefs"));
-  console.log(line("brief approve|drop", "gate actions on a brief"));
+  console.log(line("brief approve|drop|done", "gate actions on a brief"));
   console.log(line("run start|list|get", "open and inspect runs"));
   console.log(line("verify <id> <to>", "update a verify item"));
   console.log(line("wrap <runId>", "close a run"));
@@ -289,6 +289,10 @@ async function main(): Promise<void> {
   }
   if (command === "brief" && sub === "drop") {
     out(await api(`/api/briefs/${encodeURIComponent(rest[0])}/drop`, "POST", {}));
+    return;
+  }
+  if (command === "brief" && sub === "done") {
+    out(await api(`/api/briefs/${encodeURIComponent(rest[0])}/done`, "POST", {}));
     return;
   }
   if (command === "brief" && sub === "delete") {

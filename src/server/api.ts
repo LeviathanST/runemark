@@ -31,6 +31,7 @@ import {
   dropBrief,
   editBriefByHuman,
   editVerifyDefinition,
+  markBriefDone,
   startRun,
   transitionVerify,
   unlockVerifyItem,
@@ -171,6 +172,11 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
       if (method === "POST" && parts.length === 4 && parts[1] === "briefs" && parts[3] === "drop") {
         requireHuman(actor);
         return json({ ok: true, brief: dropBrief(db, parts[2], actor) });
+      }
+
+      if (method === "POST" && parts.length === 4 && parts[1] === "briefs" && parts[3] === "done") {
+        requireHuman(actor);
+        return json({ ok: true, brief: markBriefDone(db, parts[2], actor) });
       }
 
       if (method === "DELETE" && parts.length === 3 && parts[1] === "briefs") {

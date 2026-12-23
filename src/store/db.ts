@@ -227,20 +227,57 @@ CREATE INDEX idx_journal_anchors_journal ON journal_anchors(journal_id);
       }
     },
   },
+  {
+    version: 6,
+    up: (db) => {
+      db.exec(`
+CREATE TABLE briefs_v6 (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  slug TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('draft', 'ready', 'dropped', 'done')),
+  task TEXT NOT NULL,
+  why TEXT NOT NULL,
+  context TEXT NOT NULL DEFAULT '',
+  out TEXT NOT NULL DEFAULT '',
+  open TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  ready_at TEXT,
+  UNIQUE (project_id, slug)
+);
+
+INSERT INTO briefs_v6
+  (id, project_id, slug, status, task, why, context, out, open, created_at, updated_at, ready_at)
+SELECT id, project_id, slug, status, task, why, context, out, open, created_at, updated_at, ready_at
+FROM briefs;
+
+DROP TABLE briefs;
+ALTER TABLE briefs_v6 RENAME TO briefs;
+CREATE INDEX idx_briefs_project ON briefs(project_id);
+`);
+    },
+  },
 ];
 
 export function migrate(db: Database, list: Migration[] = migrations): void {
   const row = db.query("PRAGMA user_version").get() as { user_version: number };
   let current = row.user_version;
+  const foreignKeys = (db.query("PRAGMA foreign_keys").get() as { foreign_keys: number }).foreign_keys === 1;
+  if (foreignKeys) db.exec("PRAGMA foreign_keys = OFF");
 
-  for (const migration of [...list].sort((a, b) => a.version - b.version)) {
-    if (migration.version <= current) continue;
-    const apply = db.transaction(() => {
-      migration.up(db);
-      db.exec(`PRAGMA user_version = ${migration.version}`);
-    });
-    apply();
-    current = migration.version;
+  try {
+    for (const migration of [...list].sort((a, b) => a.version - b.version)) {
+      if (migration.version <= current) continue;
+      const apply = db.transaction(() => {
+        migration.up(db);
+        db.exec(`PRAGMA user_version = ${migration.version}`);
+      });
+      apply();
+      current = migration.version;
+    }
+  } finally {
+    if (foreignKeys) db.exec("PRAGMA foreign_keys = ON");
   }
 }
 

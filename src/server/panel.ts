@@ -206,6 +206,19 @@ export const PANEL_HTML = `<!DOCTYPE html>
     font-size: 12.5px;
   }
   .btn-primary:hover { filter: brightness(1.08); }
+  .btn-success {
+    background: #86efac;
+    color: #052e16;
+    padding: 8px 14px;
+    border-radius: var(--r-md);
+    font-weight: 600;
+    font-size: 12.5px;
+    box-shadow: 0 0 10px rgba(134, 239, 172, 0.65), 0 0 24px rgba(74, 222, 128, 0.4);
+  }
+  .btn-success:hover {
+    filter: brightness(1.06);
+    box-shadow: 0 0 14px rgba(134, 239, 172, 0.85), 0 0 32px rgba(74, 222, 128, 0.55);
+  }
   .btn-tonal {
     background: var(--block-hover);
     color: var(--text);
@@ -300,13 +313,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
   const STORAGE_KEY = "runemark-token";
   const TOKEN_ERROR = "Token sai hoặc trống. Hãy kiểm tra ~/.local/share/runemark/human.token.";
 
-  const HUMAN_TRANSITIONS = {
-    "chưa-làm": ["đạt", "chưa-kiểm", "chưa-đạt"],
-    "chờ-human": ["đạt", "chưa-kiểm", "chưa-đạt"],
-    "chưa-đạt": ["đạt", "chưa-kiểm"],
-    "đạt": ["chưa-đạt"],
-    "chưa-kiểm": ["chưa-làm"]
-  };
+  const HUMAN_RESULT_STATES = ["đạt", "chưa-đạt", "chưa-kiểm"];
 
   const state = {
     token: localStorage.getItem(STORAGE_KEY) || new URLSearchParams(location.search).get("token") || "",
@@ -320,7 +327,6 @@ export const PANEL_HTML = `<!DOCTYPE html>
     briefTab: "verify",
     runTab: "verify",
     error: null,
-    resultDraft: null,
     unlockDraft: null,
     definitionDraft: null,
     deleteDraft: null,
@@ -349,7 +355,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
     return String(iso).replace("T", " ").replace("Z", " UTC");
   }
   function chipCls(value) {
-    if (value === "ready" || value === "đạt" || value === "wrapped") return "accent";
+    if (value === "ready" || value === "done" || value === "đạt" || value === "wrapped") return "accent";
     if (value === "draft" || value === "chưa-kiểm" || value === "chờ-human" || value === "stalled") return "warn";
     if (value === "dropped" || value === "chưa-đạt" || value === "abandoned") return "err";
     return "";
@@ -383,7 +389,6 @@ export const PANEL_HTML = `<!DOCTYPE html>
     return null;
   }
   function resetDrafts() {
-    state.resultDraft = null;
     state.unlockDraft = null;
     state.definitionDraft = null;
     state.deleteDraft = null;
@@ -542,21 +547,25 @@ export const PANEL_HTML = `<!DOCTYPE html>
   }
 
   function renderResultControl(v) {
-    const draft = state.resultDraft && state.resultDraft.itemId === v.id ? state.resultDraft : null;
-    if (!draft) {
-      return '<button class="btn-tonal" type="button" data-act="result-open" data-id="' + esc(v.id) + '">Sửa kết quả</button>';
-    }
-    const allowed = HUMAN_TRANSITIONS[v.state] || [];
+    const selected = HUMAN_RESULT_STATES.indexOf(v.state) >= 0 ? v.state : "";
+    const needsEvidence = selected === "đạt" || selected === "chưa-đạt";
+    const needsReason = selected === "chưa-đạt" || selected === "chưa-kiểm";
+    const options = [
+      { value: "đạt", label: "Đạt" },
+      { value: "chưa-đạt", label: "Chưa đạt" },
+      { value: "chưa-kiểm", label: "Chưa kiểm" }
+    ];
     let html = '<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">';
-    html += '<select class="text-input" id="result-to" aria-label="Trạng thái">' + allowed.map(function(to) {
-      return '<option value="' + esc(to) + '"' + (draft.to === to ? " selected" : "") + '>' + esc(to) + '</option>';
-    }).join("") + '</select>';
-    html += '<input class="text-input" id="result-evidence" aria-label="Bằng chứng" placeholder="evidence" value="' + esc(draft.evidence) + '">';
-    html += '<input class="text-input" id="result-reason" aria-label="Lý do" placeholder="Nhập reason" value="' + esc(draft.reason) + '">';
-    html += '<div style="display:flex;gap:6px">' +
-      '<button class="btn-primary" type="button" data-act="result-save" data-id="' + esc(v.id) + '">Lưu kết quả</button>' +
-      '<button class="btn-tonal" type="button" data-act="result-cancel">Huỷ</button>' +
-      '</div></div>';
+    html += '<select class="text-input" id="result-to-' + esc(v.id) + '" aria-label="Trạng thái">';
+    html += '<option value=""' + (selected === "" ? " selected" : "") + '>Chọn trạng thái</option>';
+    options.forEach(function(option) {
+      html += '<option value="' + esc(option.value) + '"' + (selected === option.value ? " selected" : "") + '>' + esc(option.label) + '</option>';
+    });
+    html += '</select>';
+    html += '<input class="text-input" id="result-evidence-' + esc(v.id) + '" aria-label="Bằng chứng" placeholder="Nhập evidence" value="' + esc(v.evidence || "") + '"' + (needsEvidence ? "" : ' style="display:none"') + '>';
+    html += '<input class="text-input" id="result-reason-' + esc(v.id) + '" aria-label="Lý do" placeholder="Nhập reason" value="' + esc(v.reason || "") + '"' + (needsReason ? "" : ' style="display:none"') + '>';
+    html += '<div><button class="btn-primary" type="button" data-act="result-save" data-id="' + esc(v.id) + '">Lưu kết quả</button></div>';
+    html += '</div>';
     return html;
   }
 
@@ -576,18 +585,17 @@ export const PANEL_HTML = `<!DOCTYPE html>
     if (v.evidence) html += '<span class="mono">evidence: ' + esc(v.evidence) + '</span>';
     if (v.reason) html += '<span>reason: ' + esc(v.reason) + '</span>';
     html += '</div>';
-    if (locked && canEdit) {
-      html += renderUnlockControl(v);
-    } else if (!locked && canEdit) {
+    if (canEdit) {
+      if (locked) html += renderUnlockControl(v);
+      if (canEditResult) html += renderResultControl(v);
       let openForm = "";
-      if (canEditResult && state.resultDraft && state.resultDraft.itemId === v.id) openForm = renderResultControl(v);
-      else if (state.definitionDraft && state.definitionDraft.itemId === v.id) openForm = renderDefinitionControl(v);
+      if (state.definitionDraft && state.definitionDraft.itemId === v.id) openForm = renderDefinitionControl(v);
       else if (state.deleteDraft && state.deleteDraft.itemId === v.id) openForm = renderDeleteControl(v);
       if (openForm) {
         html += openForm;
       } else {
         html += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:11px;align-items:flex-start">' +
-          (canEditResult ? renderResultControl(v) : "") + renderDefinitionControl(v) + renderDeleteControl(v) +
+          renderDefinitionControl(v) + renderDeleteControl(v) +
           '</div>';
       }
     }
@@ -762,7 +770,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
   }
 
   function renderBriefEditForm(brief) {
-    if (brief.status === "dropped") return "";
+    if (brief.status === "dropped" || brief.status === "done") return "";
     const draft = state.briefEditDraft || {
       slug: brief.slug,
       task: brief.task,
@@ -812,7 +820,8 @@ export const PANEL_HTML = `<!DOCTYPE html>
     const runs = detail.runs || [];
     const journal = detail.journal || [];
     const allowVerdict = runs.some(function(r) { return !r.wrappedAt; });
-    const canEdit = brief.status !== "dropped";
+    const canEdit = brief.status === "draft" || brief.status === "ready";
+    const canMarkDone = brief.status === "ready" && runs.length > 0 && runs.every(function(r) { return r.outcome === "wrapped"; });
     const verifyOpts = { canEdit: canEdit, canEditResult: canEdit && allowVerdict };
     let body = "";
     if (state.briefTab === "verify") {
@@ -858,7 +867,12 @@ export const PANEL_HTML = `<!DOCTYPE html>
       (brief.status === "draft"
         ? '<button class="btn-primary" type="button" data-act="approve" data-id="' + esc(brief.id) + '" style="width:100%">Duyệt brief</button>'
         : "") +
-      '<button class="btn-danger" type="button" data-act="drop" data-id="' + esc(brief.id) + '" style="width:100%">Bỏ brief</button>' +
+      (canMarkDone
+        ? '<button class="btn-success" type="button" data-act="done" data-id="' + esc(brief.id) + '" style="width:100%">✓ Done</button>'
+        : "") +
+      (brief.status !== "done"
+        ? '<button class="btn-danger" type="button" data-act="drop" data-id="' + esc(brief.id) + '" style="width:100%">Bỏ brief</button>'
+        : "") +
       '<button class="btn-tonal" type="button" data-act="back-queue" style="width:100%">← Về hàng đợi</button>' +
       '</div></aside></div>';
   }
@@ -1062,6 +1076,12 @@ export const PANEL_HTML = `<!DOCTYPE html>
     await loadQueue();
   }
 
+  async function markBriefDone(id) {
+    state.error = null;
+    await api("/api/briefs/" + encodeURIComponent(id) + "/done", { method: "POST", body: {} });
+    await openBrief(id);
+  }
+
   async function verifyItem(id, to, evidence, reason) {
     state.error = null;
     await api("/api/verify/" + encodeURIComponent(id), { method: "POST", body: { to: to, evidence: evidence, reason: reason } });
@@ -1101,16 +1121,33 @@ export const PANEL_HTML = `<!DOCTYPE html>
     }
   }
 
+  function fieldValue(id) {
+    const el = document.getElementById(id);
+    return el ? String(el.value || "") : "";
+  }
+
+  function syncResultFields(select) {
+    const id = select.id.slice("result-to-".length);
+    const value = select.value;
+    const evidence = document.getElementById("result-evidence-" + id);
+    const reason = document.getElementById("result-reason-" + id);
+    if (evidence) evidence.style.display = value === "đạt" || value === "chưa-đạt" ? "" : "none";
+    if (reason) reason.style.display = value === "chưa-đạt" || value === "chưa-kiểm" ? "" : "none";
+  }
+
   async function saveResult(id) {
-    const draft = state.resultDraft;
-    if (!draft || draft.itemId !== id) return;
-    const to = (draft.to || "").trim();
-    const evidence = (draft.evidence || "").trim();
-    const reason = (draft.reason || "").trim();
+    const to = fieldValue("result-to-" + id).trim();
+    const needsEvidence = to === "đạt" || to === "chưa-đạt";
+    const needsReason = to === "chưa-đạt" || to === "chưa-kiểm";
+    const evidence = needsEvidence ? fieldValue("result-evidence-" + id).trim() : "";
+    const reason = needsReason ? fieldValue("result-reason-" + id).trim() : "";
     if (!to) { handleError(new Error("Chọn trạng thái đích.")); return; }
-    if (!reason) { handleError(new Error("Cần nhập reason.")); return; }
-    if ((to === "đạt" || to === "chưa-đạt") && !evidence) {
+    if (needsEvidence && !evidence) {
       handleError(new Error("Cần nhập evidence."));
+      return;
+    }
+    if (needsReason && !reason) {
+      handleError(new Error("Cần nhập reason."));
       return;
     }
     state.error = null;
@@ -1244,15 +1281,8 @@ export const PANEL_HTML = `<!DOCTYPE html>
       approveBrief(id).catch(function(error) { handleError(error); });
     } else if (act === "drop") {
       dropBrief(id).catch(function(error) { handleError(error); });
-    } else if (act === "result-open") {
-      const item = findVerifyItem(id);
-      if (!item) return;
-      const allowed = HUMAN_TRANSITIONS[item.state] || [];
-      state.resultDraft = { itemId: id, to: allowed[0] || "", evidence: "", reason: "" };
-      render();
-    } else if (act === "result-cancel") {
-      state.resultDraft = null;
-      render();
+    } else if (act === "done") {
+      markBriefDone(id).catch(function(error) { handleError(error); });
     } else if (act === "result-save") {
       saveResult(id);
     } else if (act === "unlock-open") {
@@ -1310,10 +1340,6 @@ export const PANEL_HTML = `<!DOCTYPE html>
     if (el.id === "token-input") {
       state.tokenInput = el.value;
     }
-    if (state.resultDraft) {
-      if (el.id === "result-evidence") state.resultDraft.evidence = el.value;
-      if (el.id === "result-reason") state.resultDraft.reason = el.value;
-    }
     if (state.unlockDraft && el.id === "unlock-reason") {
       state.unlockDraft.reason = el.value;
     }
@@ -1345,8 +1371,8 @@ export const PANEL_HTML = `<!DOCTYPE html>
     if (!el || !el.id) return;
     if (el.id === "declare-empty") {
       state.declareEmpty = el.checked;
-    } else if (el.id === "result-to" && state.resultDraft) {
-      state.resultDraft.to = el.value;
+    } else if (el.id.indexOf("result-to-") === 0) {
+      syncResultFields(el);
     } else if (el.id === "definition-group" && state.definitionDraft) {
       state.definitionDraft.group = el.value;
     } else if (el.id === "add-group" && state.addVerifyDraft) {

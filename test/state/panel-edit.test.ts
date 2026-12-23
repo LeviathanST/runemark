@@ -81,48 +81,102 @@ describe("panel editing", () => {
     expect(expectStateError(() => deleteVerifyItem(db, item.id, "reason", agent)).code).toBe("human_only");
   });
 
-  it("AC-6 rejects edits to locked items until the human unlocks them", () => {
+  it("AC-6 locks only agents; human edits locked items directly and clears the lock", () => {
     const { db, brief } = setup([{ code: "V1", group: "agent", text: "one" }]);
     const run = startRun(db, brief.id, human);
     const item = listVerifyByBrief(db, brief.id)[0];
     updateVerifyItem(db, item.id, { lockedAt: new Date().toISOString() });
 
     expect(
-      expectStateError(() => editVerifyDefinition(db, item.id, { text: "x" }, "reason", human)).code,
-    ).toBe("verify_locked");
-    expect(expectStateError(() => deleteVerifyItem(db, item.id, "reason", human)).code).toBe("verify_locked");
-    expect(
-      expectStateError(() =>
-        transitionVerify(db, item.id, "đạt", { evidence: "ok", reason: "reason" }, human),
-      ).code,
+      expectStateError(() => transitionVerify(db, item.id, "đạt", { evidence: "ok" }, agent)).code,
     ).toBe("verify_locked");
 
-    const unlocked = unlockVerifyItem(db, item.id, "retry after review", human);
-    expect(unlocked.lockedAt).toBeNull();
-    expect(listJournalByRun(db, run.id).some((entry) => entry.type === "verify_unlocked")).toBe(true);
+    const humanUpdate = transitionVerify(
+      db,
+      item.id,
+      "đạt",
+      { evidence: "ok", reason: "human override" },
+      human,
+    );
+    expect(humanUpdate.state).toBe("đạt");
+    expect(humanUpdate.lockedAt).toBeNull();
+    expect(listJournalByRun(db, run.id).some((entry) => entry.type === "verify_changed")).toBe(true);
 
+    updateVerifyItem(db, item.id, { lockedAt: new Date().toISOString() });
     const edited = editVerifyDefinition(db, item.id, { text: "fixed" }, "reason", human);
     expect(edited.text).toBe("fixed");
+    expect(edited.lockedAt).toBeNull();
+
+    updateVerifyItem(db, item.id, { lockedAt: new Date().toISOString() });
+    const unlocked = unlockVerifyItem(db, item.id, "retry after review", human);
+    expect(unlocked.lockedAt).toBeNull();
+
+    updateVerifyItem(db, item.id, { lockedAt: new Date().toISOString() });
+    deleteVerifyItem(db, item.id, "remove locked item", human);
+    expect(listVerifyByBrief(db, brief.id)).toHaveLength(0);
   });
 
-  it("AC-7 lets the human update an agent item with a reason and records why", () => {
+  it("AC-16 lets the human set any final state from any state including the same state", () => {
+    const { db, brief } = setup([{ code: "V1", group: "agent", text: "one" }]);
+    const run = startRun(db, brief.id, human);
+    const item = listVerifyByBrief(db, brief.id)[0];
+    updateVerifyItem(db, item.id, { state: "chưa-kiểm", reason: "missing reason", lockedAt: new Date().toISOString() });
+
+    const passed = transitionVerify(
+      db,
+      item.id,
+      "đạt",
+      { evidence: "human rerun", reason: "human checked" },
+      human,
+    );
+    expect(passed.state).toBe("đạt");
+    expect(passed.lockedAt).toBeNull();
+    expect(passed.evidence).toBe("human rerun");
+
+    const same = transitionVerify(
+      db,
+      item.id,
+      "đạt",
+      { evidence: "updated evidence", reason: "fix evidence" },
+      human,
+    );
+    expect(same.state).toBe("đạt");
+    expect(same.evidence).toBe("updated evidence");
+    expect(same.reason).toBe("fix evidence");
+
+    const failed = transitionVerify(
+      db,
+      item.id,
+      "chưa-đạt",
+      { evidence: "test failed", reason: "root cause" },
+      human,
+    );
+    expect(failed.state).toBe("chưa-đạt");
+    const inconclusive = transitionVerify(db, item.id, "chưa-kiểm", { reason: "not checked" }, human);
+    expect(inconclusive.state).toBe("chưa-kiểm");
+    expect(listJournalByRun(db, run.id).filter((entry) => entry.type === "verify_changed").length).toBeGreaterThan(0);
+  });
+
+  it("AC-7 lets the human set đạt with evidence only and requires reason for negative states", () => {
     const { db, brief } = setup([{ code: "V1", group: "agent", text: "one" }]);
     const run = startRun(db, brief.id, human);
     const item = listVerifyByBrief(db, brief.id)[0];
 
-    const missing = expectStateError(() => transitionVerify(db, item.id, "đạt", { evidence: "ok" }, human));
-    expect(missing.code).toBe("reason_required");
+    const missingEvidence = expectStateError(() => transitionVerify(db, item.id, "đạt", {}, human));
+    expect(missingEvidence.code).toBe("evidence_required");
     expect(getVerifyItem(db, item.id)?.state).toBe("chưa-làm");
 
-    const updated = transitionVerify(db, item.id, "đạt", { evidence: "ok", reason: "human checked" }, human);
+    const updated = transitionVerify(db, item.id, "đạt", { evidence: "ok" }, human);
     expect(updated.state).toBe("đạt");
-    expect(updated.reason).toBe("human checked");
+    expect(updated.evidence).toBe("ok");
     const entry = listJournalByRun(db, run.id)
       .filter((journal) => journal.type === "verify_changed")
       .at(-1)!;
     expect(entry.origin).toBe("human");
-    expect(entry.why).toBe("human checked");
     expect(JSON.parse(entry.evidence)).toMatchObject({ itemId: item.id, to: "đạt" });
+
+    const missingReason = expectStateError(() => transitionVerify(db, item.id, "chưa-kiểm", {}, human));
+    expect(missingReason.code).toBe("reason_required");
   });
 
   it("AC-8 edits verify definition, keeps code and rejects invalid definition changes", () => {
