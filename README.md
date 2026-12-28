@@ -44,7 +44,7 @@ The `runemark mcp` command is the stdio MCP server configured in OpenCode. It re
 | `runemark brief`, `runemark run`, `runemark verify`, `runemark wrap` | Human store operations |
 | `runemark attach`, `runemark pointer` | Session binding and context pointer used by the plugin |
 
-`runemark brief list` prints one line per brief with slug and status; add `--json` for the full brief records. Missing required arguments print the command usage on stderr instead of calling the server.
+`runemark brief list` prints one line per brief with slug and status; `--status <status>[,<status>...]` filters by status, `--json` returns the full brief records. Status is colored on a terminal; missing required arguments print the command usage on stderr instead of calling the server.
 
 ## Development
 

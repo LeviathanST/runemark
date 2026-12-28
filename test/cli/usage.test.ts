@@ -148,7 +148,7 @@ async function seedBriefs(env: {
   humanHeaders: Record<string, string>;
   post: (path: string, headers: Record<string, string>, body: unknown) => Promise<Record<string, any>>;
   get: (path: string, headers: Record<string, string>) => Promise<Record<string, any>>;
-}): Promise<{ slug: string; status: string }[]> {
+}): Promise<Record<string, any>[]> {
   const project = await env.post("/api/projects", env.humanHeaders, { remote: "github.com/test/cli-list" });
   await env.post("/api/briefs", env.humanHeaders, {
     projectId: project.project.id,
@@ -198,5 +198,145 @@ describe("brief list output", () => {
       expect(result.exit).toBe(0);
       expect(JSON.parse(result.stdout)).toEqual(briefs);
     });
+  });
+
+  it("AC-5 colors status only on color output and keeps --json plain", async () => {
+    await withTempServer(async (env) => {
+      const briefs = await seedBriefs(env);
+      const projectId = briefs[0].projectId;
+      const alpha = briefs.find((brief) => brief.slug === "alpha");
+      await env.post(`/api/briefs/${alpha.id}/approve`, env.humanHeaders, {});
+      const dropped = (
+        await env.post("/api/briefs", env.humanHeaders, {
+          projectId,
+          slug: "missing-work",
+          task: "Dropped",
+          why: "Color check",
+        })
+      ).brief;
+      await env.post(`/api/briefs/${dropped.id}/drop`, env.humanHeaders, {});
+      const done = (
+        await env.post("/api/briefs", env.humanHeaders, {
+          projectId,
+          slug: "wrapped-work",
+          task: "Done",
+          why: "Color check",
+        })
+      ).brief;
+      await env.post(`/api/briefs/${done.id}/approve`, env.humanHeaders, {});
+      const run = await env.post("/api/runs", env.humanHeaders, { briefId: done.id, cwd: "/tmp" });
+      await env.post(`/api/runs/${run.run.id}/wrap`, env.humanHeaders, { declareEmpty: true });
+      await env.post(`/api/briefs/${done.id}/done`, env.humanHeaders, {});
+
+      const colored = await runCli(["brief", "list"], {
+        RUNEMARK_DB: env.dbPath,
+        RUNEMARK_URL: env.url,
+        FORCE_COLOR: "1",
+      });
+      expect(colored.exit).toBe(0);
+      expect(colored.stdout).toContain("\x1b[32mready\x1b[0m");
+      expect(colored.stdout).toContain("\x1b[33mdraft\x1b[0m");
+      expect(colored.stdout).toContain("\x1b[31mdropped\x1b[0m");
+      expect(colored.stdout).toContain("\x1b[2mdone\x1b[0m");
+      expect(colored.stdout).not.toContain("\x1b[32malpha");
+      expect(colored.stdout).toContain("alpha");
+
+      const piped = await runCli(["brief", "list"], { RUNEMARK_DB: env.dbPath, RUNEMARK_URL: env.url });
+      expect(piped.exit).toBe(0);
+      expect(piped.stdout).not.toContain("\x1b[");
+
+      const noColor = await runCli(["brief", "list"], {
+        RUNEMARK_DB: env.dbPath,
+        RUNEMARK_URL: env.url,
+        FORCE_COLOR: "1",
+        NO_COLOR: "1",
+      });
+      expect(noColor.exit).toBe(0);
+      expect(noColor.stdout).not.toContain("\x1b[");
+
+      const json = await runCli(["brief", "list", "--json"], {
+        RUNEMARK_DB: env.dbPath,
+        RUNEMARK_URL: env.url,
+        FORCE_COLOR: "1",
+      });
+      expect(json.exit).toBe(0);
+      expect(json.stdout).not.toContain("\x1b[");
+      expect(JSON.parse(json.stdout).length).toBe(4);
+    });
+  });
+
+  it("AC-6 filters by one or more statuses and applies the filter to --json", async () => {
+    await withTempServer(async (env) => {
+      const briefs = await seedBriefs(env);
+      const alpha = briefs.find((brief) => brief.slug === "alpha");
+      await env.post(`/api/briefs/${alpha.id}/approve`, env.humanHeaders, {});
+      const afterBriefs = (await env.get("/api/state", env.humanHeaders)).briefs as Record<string, any>[];
+      const alphaReady = afterBriefs.find((brief) => brief.slug === "alpha");
+
+      const readyOnly = await runCli(["brief", "list", "--status", "ready"], {
+        RUNEMARK_DB: env.dbPath,
+        RUNEMARK_URL: env.url,
+      });
+      expect(readyOnly.exit).toBe(0);
+      expect(readyOnly.stdout.trimEnd()).toBe("alpha  ready");
+
+      const both = await runCli(["brief", "list", "--status", "ready,longer"], {
+        RUNEMARK_DB: env.dbPath,
+        RUNEMARK_URL: env.url,
+      });
+      expect(both.exit).toBe(1);
+      expect(both.stderr).toContain(
+        "Usage: runemark brief list [--status <status>[,<status>...]] [--json]",
+      );
+
+      const two = await runCli(["brief", "list", "--status", "ready,draft"], {
+        RUNEMARK_DB: env.dbPath,
+        RUNEMARK_URL: env.url,
+      });
+      expect(two.exit).toBe(0);
+      const width = Math.max(...afterBriefs.map((brief) => brief.slug.length));
+      const expected = afterBriefs
+        .map((brief) => `${brief.slug.padEnd(width)}  ${brief.status}`)
+        .sort()
+        .join("\n");
+      expect(two.stdout.trimEnd().split("\n").sort().join("\n")).toBe(expected);
+
+      const filteredJson = await runCli(["brief", "list", "--status", "ready", "--json"], {
+        RUNEMARK_DB: env.dbPath,
+        RUNEMARK_URL: env.url,
+      });
+      expect(filteredJson.exit).toBe(0);
+      expect(JSON.parse(filteredJson.stdout)).toEqual([alphaReady]);
+    });
+  });
+
+  it("AC-6 rejects an invalid or missing --status before calling HTTP", async () => {
+    let hits = 0;
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch() {
+        hits += 1;
+        return Response.json({ ok: true });
+      },
+    });
+    try {
+      const url = server.url.toString().replace(/\/$/, "");
+      for (const args of [
+        ["brief", "list", "--status", "bogus"],
+        ["brief", "list", "--status"],
+        ["brief", "list", "--status", "ready,"],
+      ]) {
+        const result = await runCli(args, { RUNEMARK_URL: url, RUNEMARK_TOKEN: "dummy" });
+        expect(result.exit).toBe(1);
+        expect(result.stderr).toContain(
+          "Usage: runemark brief list [--status <status>[,<status>...]] [--json]",
+        );
+        expect(result.stderr).toContain("Run `runemark help` to list commands.");
+      }
+      expect(hits).toBe(0);
+    } finally {
+      server.stop(true);
+    }
   });
 });

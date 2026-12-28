@@ -18,11 +18,15 @@ function fail(error: unknown): never {
   process.exit(1);
 }
 
-function usageError(missing: string, usage: string): never {
-  console.error(`Missing ${missing}.`);
+function printUsageError(line: string, usage: string): never {
+  console.error(line);
   console.error(`Usage: ${usage}`);
   console.error("Run `runemark help` to list commands.");
   process.exit(1);
+}
+
+function usageError(missing: string, usage: string): never {
+  printUsageError(`Missing ${missing}.`, usage);
 }
 
 function requireText(value: unknown, missing: string, usage: string): string {
@@ -47,12 +51,18 @@ function flags(args: string[]): Record<string, string | boolean> {
   return result;
 }
 
-const useColor = Boolean(process.stdout.isTTY && !process.env.NO_COLOR);
+const useColor = process.env.NO_COLOR === undefined && (Boolean(process.stdout.isTTY) || process.env.FORCE_COLOR === "1");
 const paint = (code: string, value: string): string => (useColor ? `\x1b[${code}m${value}\x1b[0m` : value);
 const green = (value: string): string => paint("32", value);
 const yellow = (value: string): string => paint("33", value);
 const red = (value: string): string => paint("31", value);
 const dim = (value: string): string => paint("2", value);
+const STATUS_COLORS: Record<string, string> = { ready: "32", draft: "33", dropped: "31", done: "2" };
+
+function statusColor(status: string): string {
+  const code = STATUS_COLORS[status];
+  return code ? paint(code, status) : status;
+}
 
 function statusLine(ok: boolean, status: string, label: string, detail: string): string {
   const icon = status === "failed" ? red("✗") : status === "skipped" ? yellow("○") : ok ? green("✓") : red("✗");
@@ -105,7 +115,7 @@ function printHelp(): void {
   console.log(line("mcp", "run the stdio MCP server"));
   console.log("");
   console.log(paint("1", "HUMAN STORE"));
-  console.log(line("brief list|show|create", "read or create briefs"));
+  console.log(line("brief list|show|create", "read or create briefs (list: --status, --json)"));
   console.log(line("brief approve|drop|done", "gate actions on a brief"));
   console.log(line("run start|list|get", "open and inspect runs"));
   console.log(line("verify <id> <to>", "update a verify item"));
@@ -283,16 +293,31 @@ async function main(): Promise<void> {
   }
 
   if (command === "brief" && sub === "list") {
+    const listUsage = "runemark brief list [--status <status>[,<status>...]] [--json]";
+    const statuses = ["draft", "ready", "dropped", "done"];
+    let statusFilter: Set<string> | null = null;
+    if (options.status !== undefined) {
+      if (typeof options.status !== "string" || options.status.trim().length === 0) {
+        printUsageError("Missing --status value.", listUsage);
+      }
+      const values = options.status.split(",").map((value) => value.trim());
+      const invalid = values.find((value) => !statuses.includes(value));
+      if (invalid !== undefined) {
+        printUsageError(`Invalid --status value: ${invalid}.`, listUsage);
+      }
+      statusFilter = new Set(values);
+    }
     const data = await api("/api/state");
+    let briefs = data.briefs as { slug: string; status: string }[];
+    if (statusFilter) briefs = briefs.filter((brief) => statusFilter!.has(brief.status));
     if (options.json) {
-      out(data.briefs);
+      out(briefs);
       return;
     }
-    const briefs = data.briefs as { slug: string; status: string }[];
     if (!briefs.length) return;
     const width = Math.max(...briefs.map((brief) => brief.slug.length));
     for (const brief of briefs) {
-      console.log(`${brief.slug.padEnd(width)}  ${brief.status}`);
+      console.log(`${brief.slug.padEnd(width)}  ${statusColor(brief.status)}`);
     }
     return;
   }
