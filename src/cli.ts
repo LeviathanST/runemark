@@ -86,7 +86,7 @@ function printHelp(): void {
   console.log(dim("brief queue and decision journal for coding agents"));
   console.log("");
   console.log(paint("1", "WORKFLOW"));
-  console.log(line("open [seed]", "start briefing or continue/start a run"));
+  console.log(line("open [--brief <slug|id>] [seed]", "start briefing or continue/start a run"));
   console.log(line("setup [--dry-run]", "install tokens, OpenCode integration and service"));
   console.log(line("doctor", "check database, tokens, server and integration"));
   console.log(line("serve", "run the HTTP server and web panel"));
@@ -223,7 +223,11 @@ async function main(): Promise<void> {
 
   if (command === "open") {
     const parsed = parseArgs(process.argv.slice(3));
-    await runemarkOpen({ seed: parsed.positionals.join(" ") });
+    const briefOption = parsed.options.brief;
+    await runemarkOpen({
+      seed: parsed.positionals.join(" "),
+      brief: briefOption === undefined ? undefined : briefOption === true ? "" : String(briefOption),
+    });
     return;
   }
 

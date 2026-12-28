@@ -3,7 +3,7 @@ serve-purpose: Định nghĩa luật chuyển trạng thái, quyền và wrap đ
 status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-14
-updated-on: 2026-12-22
+updated-on: 2026-12-28
 related-docs:
   - RECIPE.md
   - docs/decisions.md
@@ -103,7 +103,7 @@ Nhóm human:
 - Human đặt được `đạt`, `chưa-đạt` hoặc `chưa-kiểm` từ mọi trạng thái, kể cả chọn lại trạng thái hiện tại để cập nhật evidence/reason.
 - Human đóng mục bằng `chưa-đạt` kèm reason tại wrap review cũng hợp lệ.
 - Human đặt `đạt` cần evidence khác rỗng, không bắt buộc reason; `chưa-đạt` cần evidence và reason; `chưa-kiểm` cần reason.
-- Khóa verify chỉ chặn agent; human sửa item đang khóa trực tiếp được và lần sửa thành công xóa `locked_at`. Agent gọi `verify_update` trên item khóa vẫn nhận `verify_locked`.
+- Khóa verify chỉ chặn agent và chỉ đặt cho mục nhóm agent; mục nhóm human không bao giờ bị khóa. Human sửa item đang khóa trực tiếp được và lần sửa thành công xóa `locked_at`. Agent gọi `verify_update` trên item khóa vẫn nhận `verify_locked`.
 
 ### Luật wrap
 
@@ -116,7 +116,7 @@ Wrap hợp lệ khi đồng thời:
 Lỗi wrap trả về danh sách có cấu trúc, mỗi lỗi gồm `code`, `item_id` nếu có, `kind`, `message`:
 
 - `kind=self_fixable`: thiếu bằng chứng từ lệnh chạy, gồm `verify_evidence_missing`; agent tự chạy bổ sung rồi gọi lại; issue này không khóa item.
-- `kind=needs_user`: thiếu nội dung, thiếu reason có ý nghĩa, hoặc mục human chưa chốt; issue có `item_id` khóa item với agent cho tới khi human unlock hoặc human sửa item trực tiếp. Human vẫn xem và sửa được item đang khóa. Xem chi tiết ở [wrap-contract-hardening.md](wrap-contract-hardening.md).
+- `kind=needs_user`: thiếu nội dung, thiếu reason có ý nghĩa, hoặc mục human chưa chốt; issue có `item_id` khóa item nhóm agent với agent cho tới khi human unlock hoặc human sửa item trực tiếp. Item nhóm human không bị khóa. Human vẫn xem và sửa được item đang khóa. Xem chi tiết ở [wrap-contract-hardening.md](wrap-contract-hardening.md).
 
 Sự kiện hệ thống server tự ghi, theo nhóm:
 

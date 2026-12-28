@@ -4,7 +4,6 @@ export const TOOL_NAMES = [
   "brief_create",
   "brief_update",
   "brief_submit",
-  "run_start",
   "run_get",
   "run_list",
   "journal_add",
