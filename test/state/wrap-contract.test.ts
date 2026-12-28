@@ -127,9 +127,58 @@ describe("wrap contract hardening", () => {
     expect(byCode.get("verify_evidence_missing")?.kind).toBe("self_fixable");
 
     expect(getVerifyItem(db, unfinished.id)?.lockedAt).not.toBeNull();
-    expect(getVerifyItem(db, waiting.id)?.lockedAt).not.toBeNull();
     expect(getVerifyItem(db, missingReason.id)?.lockedAt).not.toBeNull();
+    expect(getVerifyItem(db, waiting.id)?.lockedAt).toBeNull();
+    expect(getVerifyItem(db, unconfirmed.id)?.lockedAt).toBeNull();
     expect(getVerifyItem(db, legacyGreen.id)?.lockedAt).toBeNull();
+  });
+
+  it("AC-12 never locks human items and words human issues around the verdict", () => {
+    const { db, brief } = setup();
+    const run = startRun(db, brief.id, human);
+    const legacyHuman = createVerifyItem(db, {
+      briefId: brief.id,
+      code: "V1",
+      group: "human",
+      text: "legacy locked human item",
+      state: "chờ-human",
+    });
+    updateVerifyItem(db, legacyHuman.id, { lockedAt: "2026-12-22T15:00:00.000Z" });
+    const unconfirmed = createVerifyItem(db, {
+      briefId: brief.id,
+      code: "V2",
+      group: "human",
+      text: "closed without human",
+      state: "chưa-kiểm",
+    });
+    updateVerifyItem(db, unconfirmed.id, { reason: "human has not checked" });
+    const freshHuman = createVerifyItem(db, {
+      briefId: brief.id,
+      code: "V3",
+      group: "human",
+      text: "new waiting item",
+      state: "chờ-human",
+    });
+    const agentItem = createVerifyItem(db, {
+      briefId: brief.id,
+      code: "V4",
+      group: "agent",
+      text: "agent item",
+    });
+
+    const error = expectStateError(() => wrapRun(db, run.id, agent));
+    expect(error.issues.some((issue) => issue.code === "verify_locked")).toBe(false);
+    const waitingIssue = error.issues.find(
+      (issue) => issue.code === "verify_waiting_human" && issue.itemId === freshHuman.id,
+    );
+    expect(waitingIssue?.message).toBe("V3 is waiting for the human verdict in the panel");
+    const unconfirmedIssue = error.issues.find((issue) => issue.code === "verify_human_unconfirmed");
+    expect(unconfirmedIssue?.message).toBe("V2 needs the human to choose a verdict in the panel");
+
+    expect(getVerifyItem(db, legacyHuman.id)?.lockedAt).toBe("2026-12-22T15:00:00.000Z");
+    expect(getVerifyItem(db, freshHuman.id)?.lockedAt).toBeNull();
+    expect(getVerifyItem(db, unconfirmed.id)?.lockedAt).toBeNull();
+    expect(getVerifyItem(db, agentItem.id)?.lockedAt).not.toBeNull();
   });
 
   it("AC-5 and AC-6 reject locked updates and keep the run open", () => {

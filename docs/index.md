@@ -14,6 +14,7 @@
 | [research/harness-and-awareness.md](research/harness-and-awareness.md) | Harness hiện đại giữ agent đúng workflow bằng gì, failure của model free và pattern thu hẹp awareness cho Runemark |
 | [specs/store-schema.md](specs/store-schema.md) | Schema store và migration, đã chốt |
 | [specs/state-machine.md](specs/state-machine.md) | Luật chuyển trạng thái, phân quyền, gate và wrap, đã chốt |
-| [specs/wrap-contract-hardening.md](specs/wrap-contract-hardening.md) | Evidence cho `đạt`, issue kind của wrap, `declareEmpty` human-only và khóa item sau `needs_user` |
+| [specs/wrap-contract-hardening.md](specs/wrap-contract-hardening.md) | Evidence cho `đạt`, issue kind của wrap, `declareEmpty` human-only và khóa item nhóm agent sau `needs_user` |
+| [specs/open-selection.md](specs/open-selection.md) | Luật chọn brief của `runemark open`, cờ `--brief` và việc agent không mở được run |
 | [features/panel.md](features/panel.md) | Panel gồm màn nào, tab nào, hiển thị gì, human sửa được gì và journal ghi lại ra sao |
 | [../DESIGN.md](../DESIGN.md) | Bố cục, token, thành phần và luật giữ khớp thiết kế panel |

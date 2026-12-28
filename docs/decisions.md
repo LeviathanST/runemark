@@ -1,7 +1,7 @@
 ---
 serve-purpose: Nhật ký các quyết định đã chốt, theo số hiệu ổn định
 status: living
-updated-on: 2026-12-22
+updated-on: 2026-12-28
 ---
 
 # Quyết định đã chốt
@@ -62,7 +62,7 @@ Mỗi dòng là một quyết định. Khi một quyết định bị thay, gi�
 - **D34:** Non-goals chỉ nêu mục đích tool không phục vụ, không so với tool ngoài: không quản lý capacity theo ngày, không task manager, không orchestration, không spec của diff, không transcript store, không memory engine, không CI hay code review, không IDE plugin, không sync hay backup.
 - **D35:** Skill viết theo router cộng reference, một nguồn schema, ví dụ tốt xấu, luật mệnh lệnh, tách khỏi AGENTS.md của repo. Skill eval v1 gồm bảy scenario và chạy trên server thật, MCP thật, skill thật, model thật, 3 lần mỗi scenario, assert từ store; pass khi mọi hard assertion đúng cả 3 lần. Chạy khi skill đổi, model đổi, trước release.
 - **D36:** Thứ tự build: store cộng state machine, rồi MCP cộng skill router, rồi skill eval bảy scenario, rồi panel ba màn. Eval phải xanh trước khi làm panel.
-- **D37:** Giữ cấu trúc 6d: một skill `work` dạng router, bốn protocol theo phase, năm reference, bốn ví dụ; 12 tool MCP với hard rule nằm trong tool description và câu lỗi; lint test kiểm tra skill khớp schema thật.
+- **D37:** Đã bị D52 thay thế phần số tool. Bản cũ: Giữ cấu trúc 6d: một skill `work` dạng router, bốn protocol theo phase, năm reference, bốn ví dụ; 12 tool MCP với hard rule nằm trong tool description và câu lỗi; lint test kiểm tra skill khớp schema thật.
 - **D38:** System story: pointer ngắn vào instruction entry gồm brief, run, attempt, mục verify còn mở và cảnh báo lệch snapshot kèm yêu cầu hội ý nếu vật chất; không chèn brief hay journal mặc định; ngoài host hỗ trợ hoặc không có run thì không chèn gì và MCP từ chối.
 - **D39:** Đã bị D47 thay thế phần danh sách lệnh. Bản cũ: Tên tool là `runemark`.
   - Lệnh: `runemark brief`, `runemark start`, `runemark log`, `runemark wrap`; alias `rk`, không dùng `rm` vì trùng lệnh xoá Unix.
@@ -83,3 +83,5 @@ Mỗi dòng là một quyết định. Khi một quyết định bị thay, gi�
 - **D48:** Bổ sung D35 và D36. Bộ eval v1 có bảy scenario, thêm `context-awareness` vào bộ sáu scenario cũ.
 - **D49:** Brief có thêm trạng thái `done`. Human đánh dấu done từ `ready` khi có ít nhất 1 run và mọi run đều `outcome=wrapped`; run `abandoned` chặn điều kiện này. Brief `done` là read-only, không tạo run mới và không drop; hành động ghi journal `brief_changed` origin human decision `brief marked done`.
 - **D50:** Khóa verify sau wrap rejection chỉ chặn agent. Human sửa state, evidence, reason, định nghĩa hoặc xóa item đang khóa trực tiếp được; lần sửa thành công tự gỡ `locked_at`. Human chọn được một trong ba trạng thái final `đạt`, `chưa-đạt`, `chưa-kiểm` từ mọi trạng thái, kể cả chọn lại trạng thái hiện tại; `đạt` chỉ cần evidence, không bắt buộc reason, còn `chưa-đạt` cần evidence và reason, `chưa-kiểm` cần reason. Agent gọi `verify_update` trên item khóa vẫn nhận `verify_locked`. Panel hiện dropdown trạng thái trực tiếp trên card verify, không cần bấm Sửa kết quả hay unlock trước.
+- **D51:** Bổ sung D50. `locked_at` chỉ đặt cho item `group=agent` khi wrap bị từ chối; item `group=human` không bị khóa vì agent đã bị `verify_human_requires_human` chặn chốt. Wrap không sinh `verify_locked` cho item `group=human`, kể cả row cũ còn `locked_at`. Panel luôn hiện badge `cần bạn chốt` và form `Kết quả <code>` cho mục human ở `chưa-làm` hoặc `chờ-human`, không hiện nút `Mở khóa` cho mục human. Message `verify_waiting_human` và `verify_human_unconfirmed` chỉ human chọn verdict trong panel.
+- **D52:** Thay phần số tool của D37. `startRun` chỉ nhận actor human; agent gọi `POST /api/runs` nhận `human_only`. MCP bỏ tool `run_start`, còn 11 tool. Human mở run bằng `runemark open --brief <slug|id>`, `runemark open`, hoặc `runemark run start`; `runemark open` in dòng `runemark: brief <slug> (<briefId>)` trước khi spawn opencode.

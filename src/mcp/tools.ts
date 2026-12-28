@@ -2,7 +2,6 @@ import type { Database } from "bun:sqlite";
 import { TOOL_NAMES } from "./tool-names.ts";
 import {
   addAgentJournal,
-  startRun,
   transitionVerify,
   updateBrief,
   wrapRun,
@@ -86,20 +85,6 @@ const tools = [
     inputSchema: {
       type: "object",
       properties: { briefId: { type: "string" } },
-      required: ["briefId"],
-    },
-  },
-  {
-    name: "run_start",
-    description: "Open a run for a ready brief.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        briefId: { type: "string" },
-        cwd: { type: "string" },
-        branch: { type: "string" },
-        host: { type: "string" },
-      },
       required: ["briefId"],
     },
   },
@@ -236,12 +221,6 @@ export function callTool(
       }
       return { status: "needs_user", message: "Ask the human to approve the brief in the CLI or panel." };
     }
-    case "run_start":
-      return startRun(db, String(args.briefId), actor, {
-        cwd: args.cwd as string | undefined,
-        branch: args.branch as string | undefined,
-        host: args.host as string | undefined,
-      });
     case "run_get": {
       const run = getRun(db, String(args.runId));
       if (!run) return { ok: false, message: "run not found" };
