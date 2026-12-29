@@ -18,6 +18,22 @@ function fail(error: unknown): never {
   process.exit(1);
 }
 
+function printUsageError(line: string, usage: string): never {
+  console.error(line);
+  console.error(`Usage: ${usage}`);
+  console.error("Run `runemark help` to list commands.");
+  process.exit(1);
+}
+
+function usageError(missing: string, usage: string): never {
+  printUsageError(`Missing ${missing}.`, usage);
+}
+
+function requireText(value: unknown, missing: string, usage: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) usageError(missing, usage);
+  return value;
+}
+
 function flags(args: string[]): Record<string, string | boolean> {
   const result: Record<string, string | boolean> = {};
   for (let index = 0; index < args.length; index += 1) {
@@ -35,12 +51,18 @@ function flags(args: string[]): Record<string, string | boolean> {
   return result;
 }
 
-const useColor = Boolean(process.stdout.isTTY && !process.env.NO_COLOR);
+const useColor = process.env.NO_COLOR === undefined && (Boolean(process.stdout.isTTY) || process.env.FORCE_COLOR === "1");
 const paint = (code: string, value: string): string => (useColor ? `\x1b[${code}m${value}\x1b[0m` : value);
 const green = (value: string): string => paint("32", value);
 const yellow = (value: string): string => paint("33", value);
 const red = (value: string): string => paint("31", value);
 const dim = (value: string): string => paint("2", value);
+const STATUS_COLORS: Record<string, string> = { ready: "32", draft: "33", dropped: "31", done: "2" };
+
+function statusColor(status: string): string {
+  const code = STATUS_COLORS[status];
+  return code ? paint(code, status) : status;
+}
 
 function statusLine(ok: boolean, status: string, label: string, detail: string): string {
   const icon = status === "failed" ? red("✗") : status === "skipped" ? yellow("○") : ok ? green("✓") : red("✗");
@@ -93,7 +115,7 @@ function printHelp(): void {
   console.log(line("mcp", "run the stdio MCP server"));
   console.log("");
   console.log(paint("1", "HUMAN STORE"));
-  console.log(line("brief list|show|create", "read or create briefs"));
+  console.log(line("brief list|show|create", "read or create briefs (list: --status, --json)"));
   console.log(line("brief approve|drop|done", "gate actions on a brief"));
   console.log(line("run start|list|get", "open and inspect runs"));
   console.log(line("verify <id> <to>", "update a verify item"));
@@ -101,7 +123,7 @@ function printHelp(): void {
   console.log(line("journal add", "append a human journal entry"));
   console.log("");
   console.log(paint("1", "OPTIONS"));
-  console.log(line("--json", "machine-readable output for setup/doctor"));
+  console.log(line("--json", "machine-readable output for setup, doctor and brief list"));
   console.log(line("--plain", "disable the OpenTUI screen"));
   console.log("");
   console.log(dim("Run `runemark help` for this screen."));
@@ -249,14 +271,20 @@ async function main(): Promise<void> {
     return;
   }
   if (command === "machine" && sub === "revoke") {
-    out(await api(`/api/machines/${encodeURIComponent(rest[0])}`, "DELETE"));
+    const machineId = requireText(rest[0], "id", "runemark machine revoke <id>");
+    out(await api(`/api/machines/${encodeURIComponent(machineId)}`, "DELETE"));
     return;
   }
 
   if (command === "project" && sub === "create") {
+    const remote = requireText(
+      options.remote,
+      "--remote",
+      "runemark project create --remote <remote> [--root <rootCommit>] [--name <name>]",
+    );
     out(
       await api("/api/projects", "POST", {
-        remote: String(options.remote ?? ""),
+        remote,
         rootCommit: String(options.root ?? ""),
         name: options.name ? String(options.name) : undefined,
       }),
@@ -265,21 +293,52 @@ async function main(): Promise<void> {
   }
 
   if (command === "brief" && sub === "list") {
+    const listUsage = "runemark brief list [--status <status>[,<status>...]] [--json]";
+    const statuses = ["draft", "ready", "dropped", "done"];
+    let statusFilter: Set<string> | null = null;
+    if (options.status !== undefined) {
+      if (typeof options.status !== "string" || options.status.trim().length === 0) {
+        printUsageError("Missing --status value.", listUsage);
+      }
+      const values = options.status.split(",").map((value) => value.trim());
+      const invalid = values.find((value) => !statuses.includes(value));
+      if (invalid !== undefined) {
+        printUsageError(`Invalid --status value: ${invalid}.`, listUsage);
+      }
+      statusFilter = new Set(values);
+    }
     const data = await api("/api/state");
-    out(data.briefs);
+    let briefs = data.briefs as { slug: string; status: string }[];
+    if (statusFilter) briefs = briefs.filter((brief) => statusFilter!.has(brief.status));
+    if (options.json) {
+      out(briefs);
+      return;
+    }
+    if (!briefs.length) return;
+    const width = Math.max(...briefs.map((brief) => brief.slug.length));
+    for (const brief of briefs) {
+      console.log(`${brief.slug.padEnd(width)}  ${statusColor(brief.status)}`);
+    }
     return;
   }
   if (command === "brief" && sub === "show") {
-    out(await api(`/api/briefs/${encodeURIComponent(rest[0])}`));
+    const briefId = requireText(rest[0], "briefId", "runemark brief show <briefId>");
+    out(await api(`/api/briefs/${encodeURIComponent(briefId)}`));
     return;
   }
   if (command === "brief" && sub === "create") {
+    const usage =
+      "runemark brief create --project <projectId> --slug <slug> --task <text> --why <text>";
+    const projectId = requireText(options.project, "--project", usage);
+    const slug = requireText(options.slug, "--slug", usage);
+    const task = requireText(options.task, "--task", usage);
+    const why = requireText(options.why, "--why", usage);
     out(
       await api("/api/briefs", "POST", {
-        projectId: String(options.project ?? ""),
-        slug: String(options.slug ?? ""),
-        task: String(options.task ?? ""),
-        why: String(options.why ?? ""),
+        projectId,
+        slug,
+        task,
+        why,
         context: options.context as string | undefined,
         out: options.out as string | undefined,
         open: options.open as string | undefined,
@@ -288,39 +347,51 @@ async function main(): Promise<void> {
     return;
   }
   if (command === "brief" && sub === "approve") {
-    out(await api(`/api/briefs/${encodeURIComponent(rest[0])}/approve`, "POST", {}));
+    const briefId = requireText(rest[0], "briefId", "runemark brief approve <briefId>");
+    out(await api(`/api/briefs/${encodeURIComponent(briefId)}/approve`, "POST", {}));
     return;
   }
   if (command === "brief" && sub === "drop") {
-    out(await api(`/api/briefs/${encodeURIComponent(rest[0])}/drop`, "POST", {}));
+    const briefId = requireText(rest[0], "briefId", "runemark brief drop <briefId>");
+    out(await api(`/api/briefs/${encodeURIComponent(briefId)}/drop`, "POST", {}));
     return;
   }
   if (command === "brief" && sub === "done") {
-    out(await api(`/api/briefs/${encodeURIComponent(rest[0])}/done`, "POST", {}));
+    const briefId = requireText(rest[0], "briefId", "runemark brief done <briefId>");
+    out(await api(`/api/briefs/${encodeURIComponent(briefId)}/done`, "POST", {}));
     return;
   }
   if (command === "brief" && sub === "delete") {
-    out(await api(`/api/briefs/${encodeURIComponent(rest[0])}`, "DELETE"));
+    const briefId = requireText(rest[0], "briefId", "runemark brief delete <briefId>");
+    out(await api(`/api/briefs/${encodeURIComponent(briefId)}`, "DELETE"));
     return;
   }
 
   if (command === "verify" && sub === "add") {
     const parsed = parseArgs(rest);
     const pos = parsed.positionals;
+    const usage = "runemark verify add <briefId> <code> <group> <text>";
+    const briefId = requireText(pos[0], "briefId", usage);
+    const code = requireText(pos[1], "code", usage);
+    const group = requireText(pos[2], "group", usage);
+    const text = requireText(pos.slice(3).join(" "), "text", usage);
     out(
-      await api(`/api/briefs/${encodeURIComponent(String(pos[0] ?? ""))}/verify`, "POST", {
-        code: String(pos[1] ?? ""),
-        group: String(pos[2] ?? ""),
-        text: pos.slice(3).join(" "),
+      await api(`/api/briefs/${encodeURIComponent(briefId)}/verify`, "POST", {
+        code,
+        group,
+        text,
         reason: parsed.options.reason ? String(parsed.options.reason) : undefined,
       }),
     );
     return;
   }
   if (command === "verify") {
+    const usage = "runemark verify <itemId> <to>";
+    const itemId = requireText(sub, "itemId", usage);
+    const to = requireText(rest[0], "to", usage);
     out(
-      await api(`/api/verify/${encodeURIComponent(sub)}`, "POST", {
-        to: rest[0],
+      await api(`/api/verify/${encodeURIComponent(itemId)}`, "POST", {
+        to,
         evidence: options.evidence as string | undefined,
         reason: options.reason as string | undefined,
       }),
@@ -329,9 +400,14 @@ async function main(): Promise<void> {
   }
 
   if (command === "run" && sub === "start") {
+    const briefId = requireText(
+      rest[0],
+      "briefId",
+      "runemark run start <briefId> [--cwd <dir>] [--branch <name>] [--host <name>]",
+    );
     out(
       await api("/api/runs", "POST", {
-        briefId: rest[0],
+        briefId,
         cwd: options.cwd as string | undefined,
         branch: options.branch as string | undefined,
         host: options.host as string | undefined,
@@ -340,17 +416,20 @@ async function main(): Promise<void> {
     return;
   }
   if (command === "run" && sub === "get") {
-    out(await api(`/api/runs/${encodeURIComponent(rest[0])}`));
+    const runId = requireText(rest[0], "runId", "runemark run get <runId>");
+    out(await api(`/api/runs/${encodeURIComponent(runId)}`));
     return;
   }
   if (command === "run" && sub === "list") {
-    const data = await api(`/api/briefs/${encodeURIComponent(rest[0])}/runs`);
+    const briefId = requireText(rest[0], "briefId", "runemark run list <briefId>");
+    const data = await api(`/api/briefs/${encodeURIComponent(briefId)}/runs`);
     out(data.runs);
     return;
   }
 
   if (command === "wrap") {
-    const data = await api(`/api/runs/${encodeURIComponent(sub)}/wrap`, "POST", {
+    const runId = requireText(sub, "runId", "runemark wrap <runId>");
+    const data = await api(`/api/runs/${encodeURIComponent(runId)}/wrap`, "POST", {
       declareEmpty: Boolean(options["declare-empty"]),
     });
     out(data);
@@ -358,16 +437,20 @@ async function main(): Promise<void> {
   }
 
   if (command === "log") {
-    const data = await api(`/api/runs/${encodeURIComponent(sub)}/journal`);
+    const runId = requireText(sub, "runId", "runemark log <runId>");
+    const data = await api(`/api/runs/${encodeURIComponent(runId)}/journal`);
     out(data.journal);
     return;
   }
 
   if (command === "attach") {
     const attachOptions = flags(process.argv.slice(2));
+    const usage = "runemark attach --run <runId> --session <sessionId> [--host-ref <ref>]";
+    const runId = requireText(attachOptions.run, "--run", usage);
+    const sessionId = requireText(attachOptions.session, "--session", usage);
     out(
-      await api(`/api/runs/${encodeURIComponent(String(attachOptions.run))}/attach`, "POST", {
-        sessionId: String(attachOptions.session ?? ""),
+      await api(`/api/runs/${encodeURIComponent(runId)}/attach`, "POST", {
+        sessionId,
         hostRef: String(attachOptions["host-ref"] ?? ""),
       }),
     );
@@ -376,18 +459,24 @@ async function main(): Promise<void> {
 
   if (command === "pointer") {
     const pointerOptions = flags(process.argv.slice(2));
-    const data = await api(`/api/runs/${encodeURIComponent(String(pointerOptions.run))}/pointer`);
+    const runId = requireText(pointerOptions.run, "--run", "runemark pointer --run <runId>");
+    const data = await api(`/api/runs/${encodeURIComponent(runId)}/pointer`);
     console.log(data.pointer);
     return;
   }
 
   if (command === "journal" && sub === "add") {
-    const data = await api(`/api/briefs/${encodeURIComponent(String(options.brief))}/journal`, "POST", {
+    const usage =
+      "runemark journal add --brief <briefId> --decision <text> --why <text> [--type <type>] [--refs <a,b>] [--rejected <text>] [--evidence <text>]";
+    const briefId = requireText(options.brief, "--brief", usage);
+    const decision = requireText(options.decision, "--decision", usage);
+    const why = requireText(options.why, "--why", usage);
+    const data = await api(`/api/briefs/${encodeURIComponent(briefId)}/journal`, "POST", {
       runId: options.run as string | undefined,
       type: String(options.type ?? "correction"),
       refs: options.refs ? String(options.refs).split(",") : [],
-      decision: String(options.decision ?? ""),
-      why: String(options.why ?? ""),
+      decision,
+      why,
       rejected: String(options.rejected ?? ""),
       evidence: String(options.evidence ?? ""),
     });
