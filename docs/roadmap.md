@@ -1,7 +1,7 @@
 ---
 serve-purpose: Project đi qua những milestone nào, mốc nào chứng minh giá trị lõi, và đóng mỗi mốc bằng bằng chứng gì
 status: implemented
-updated-on: 2026-12-28
+updated-on: 2026-12-29
 related-docs:
   - RECIPE.md
   - docs/decisions.md
@@ -45,7 +45,7 @@ timeline
 ### [x] MS-2: MCP, skill và plugin
 
 - Kết quả: Một vòng từ seed tới wrap chạy tay được trong OpenCode, với agent gọi tool qua MCP và plugin gắn session vào run.
-- Có gì: skill `work` cùng router và reference theo [skills.md](skills.md), 11 tool MCP, plugin trong pane bind session và chèn pointer.
+- Có gì: skill `work` cùng router và reference theo [skills.md](skills.md), 14 tool MCP, plugin trong pane bind session và chèn pointer.
 - Ngoài: eval tự động, panel. Chưa có giao diện human.
 - Cổng thoát: lint skill khớp schema thật xanh; một lượt chạy tay ghi đủ `run_started`, `session_attached`, một journal entry và `run_wrapped` trong store.
 - Phụ thuộc: MS-1 đóng.

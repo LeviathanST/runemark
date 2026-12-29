@@ -4,8 +4,11 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { defaultProjectName } from "./project-name.ts";
 import type {
+  ActorKind,
   Brief,
+  BriefComment,
   BriefStatus,
+  CommentField,
   JournalEntry,
   JournalType,
   Machine,
@@ -17,7 +20,6 @@ import type {
   VerifyGroup,
   VerifyItem,
   VerifyState,
-  ActorKind,
 } from "../types.ts";
 
 export class StoreError extends Error {
@@ -817,4 +819,91 @@ export function listMachines(db: Database): Machine[] {
 
 export function revokeMachine(db: Database, id: string): void {
   db.query("UPDATE machines SET revoked_at = ? WHERE id = ?").run(now(), id);
+}
+
+type BriefCommentRow = {
+  id: string;
+  brief_id: string;
+  parent_id: string | null;
+  field: CommentField | null;
+  verify_item_id: string | null;
+  quote: string;
+  body: string;
+  origin: ActorKind;
+  resolved_at: string | null;
+  created_at: string;
+};
+
+function mapBriefComment(row: BriefCommentRow): BriefComment {
+  return {
+    id: row.id,
+    briefId: row.brief_id,
+    parentId: row.parent_id,
+    field: row.field,
+    verifyItemId: row.verify_item_id,
+    quote: row.quote,
+    body: row.body,
+    origin: row.origin,
+    resolvedAt: row.resolved_at,
+    createdAt: row.created_at,
+  };
+}
+
+export function createBriefComment(
+  db: Database,
+  input: {
+    briefId: string;
+    parentId?: string | null;
+    field?: CommentField | null;
+    verifyItemId?: string | null;
+    quote?: string;
+    body: string;
+    origin: ActorKind;
+    resolvedAt?: string | null;
+  },
+): BriefComment {
+  const id = randomUUID();
+  db.query(
+    `INSERT INTO brief_comments
+      (id, brief_id, parent_id, field, verify_item_id, quote, body, origin, resolved_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.briefId,
+    input.parentId ?? null,
+    input.field ?? null,
+    input.verifyItemId ?? null,
+    input.quote ?? "",
+    input.body,
+    input.origin,
+    input.resolvedAt ?? null,
+    now(),
+  );
+  return getBriefComment(db, id)!;
+}
+
+export function getBriefComment(db: Database, id: string): BriefComment | null {
+  const row = db.query("SELECT * FROM brief_comments WHERE id = ?").get(id) as BriefCommentRow | null;
+  return row ? mapBriefComment(row) : null;
+}
+
+export function listCommentsByBrief(db: Database, briefId: string): BriefComment[] {
+  const rows = db
+    .query("SELECT * FROM brief_comments WHERE brief_id = ? ORDER BY created_at ASC, rowid ASC")
+    .all(briefId) as BriefCommentRow[];
+  return rows.map(mapBriefComment);
+}
+
+export function resolveBriefCommentRow(db: Database, id: string, resolvedAt: string): BriefComment {
+  db.query("UPDATE brief_comments SET resolved_at = ? WHERE id = ?").run(resolvedAt, id);
+  return getBriefComment(db, id)!;
+}
+
+export function countOpenCommentsByBrief(db: Database): Map<string, number> {
+  const rows = db
+    .query(
+      "SELECT brief_id, COUNT(*) AS count FROM brief_comments WHERE parent_id IS NULL AND resolved_at IS NULL GROUP BY brief_id",
+    )
+    .all() as { brief_id: string; count: number }[];
+  return new Map(rows.map((row) => [row.brief_id, row.count]));
 }

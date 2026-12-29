@@ -258,6 +258,32 @@ CREATE INDEX idx_briefs_project ON briefs(project_id);
 `);
     },
   },
+  {
+    version: 7,
+    up: (db) => {
+      db.exec(`
+CREATE TABLE brief_comments (
+  id TEXT PRIMARY KEY,
+  brief_id TEXT NOT NULL REFERENCES briefs(id) ON DELETE CASCADE,
+  parent_id TEXT REFERENCES brief_comments(id) ON DELETE CASCADE,
+  field TEXT CHECK (field IN ('task', 'why', 'context', 'out', 'open')),
+  verify_item_id TEXT REFERENCES verify_items(id) ON DELETE CASCADE,
+  quote TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK (origin IN ('human', 'agent')),
+  resolved_at TEXT,
+  created_at TEXT NOT NULL,
+  CHECK (
+    (parent_id IS NULL AND ((field IS NOT NULL) + (verify_item_id IS NOT NULL) = 1))
+    OR (parent_id IS NOT NULL AND field IS NULL AND verify_item_id IS NULL)
+  )
+);
+
+CREATE INDEX idx_brief_comments_brief ON brief_comments(brief_id);
+CREATE INDEX idx_brief_comments_parent ON brief_comments(parent_id);
+`);
+    },
+  },
 ];
 
 export function migrate(db: Database, list: Migration[] = migrations): void {

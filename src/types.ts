@@ -124,3 +124,23 @@ export type Machine = {
   createdAt: string;
   revokedAt: string | null;
 };
+
+export type CommentField = "task" | "why" | "context" | "out" | "open";
+
+export type BriefComment = {
+  id: string;
+  briefId: string;
+  parentId: string | null;
+  field: CommentField | null;
+  verifyItemId: string | null;
+  quote: string;
+  body: string;
+  origin: ActorKind;
+  resolvedAt: string | null;
+  createdAt: string;
+};
+
+export type BriefCommentThread = BriefComment & {
+  replies: BriefComment[];
+  quoteStale: boolean;
+};

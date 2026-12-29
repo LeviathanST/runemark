@@ -19,7 +19,7 @@ related-docs:
 
 ## Phạm vi
 
-- Trong: cờ `--brief <slug|id>` cho `runemark open`; chọn brief theo trạng thái; dòng brief in trước khi spawn `opencode`; `startRun` chỉ nhận actor human; bỏ tool MCP `run_start` còn 11 tool; cập nhật `README.md`, `RECIPE.md`, `docs/skills.md`, `skills/work/reference/tools.md`.
+- Trong: cờ `--brief <slug|id>` cho `runemark open`; chọn brief theo trạng thái; dòng brief in trước khi spawn `opencode`; `startRun` chỉ nhận actor human; bỏ tool MCP `run_start`; cập nhật `README.md`, `RECIPE.md`, `docs/skills.md`, `skills/work/reference/tools.md`.
 - Ngoài: không thêm nút mở run trên panel; không đổi thứ tự chọn khi không có `--brief`; không đổi luật một brief tối đa một run chưa wrap (D26); không đổi cách plugin attach session; không thêm lệnh list project; positional seed giữ nguyên.
 
 ## Mô hình dữ liệu
@@ -55,7 +55,7 @@ Không thêm bảng hay cột. Brief và run dùng schema sẵn có ở [store-s
 
 - CLI: `runemark open [--brief <slug|id>] [seed]`. `--brief` và seed loại trừ nhau. Lỗi in message và thoát mã khác 0. Dòng `runemark: brief <slug> (<briefId>)` in ra stdout trước khi `opencode` chạy.
 - `startRun(briefId, actor, meta?)`: `actor.kind === "human"` bắt buộc; sai trả `StateError` `code=human_only`, `kind=needs_user`, message nêu `runemark open --brief <briefId>`.
-- MCP tool list có 11 tool, không có `run_start`. `POST /api/tools/run_start` trả 404 `unknown tool`.
+- MCP tool list không có `run_start`. `POST /api/tools/run_start` trả 404 `unknown tool`.
 - `POST /api/runs`: giữ route hiện tại; agent token gọi trả `human_only`.
 
 ## Acceptance criteria
@@ -66,7 +66,7 @@ Không thêm bảng hay cột. Brief và run dùng schema sẵn có ở [store-s
 | `AC-2` | `runemark open --brief <id>` với brief `ready` chưa có run tạo run `attempt=1` và spawn `opencode` với `RUNEMARK_RUN_ID` của run đó; gọi lại khi run chưa wrap dùng lại run cũ, không tạo attempt 2 | `bun test test/cli/open.test.ts` |
 | `AC-3` | `--brief` không khớp brief nào trong project, brief `dropped`, brief `done`, hoặc `--brief` cùng seed: lệnh thoát mã khác 0, message nêu lý do, `opencode` không được spawn | `bun test test/cli/open.test.ts` |
 | `AC-4` | Không `--brief`: thứ tự chọn là run chưa wrap, brief `ready` mới nhất, brief `draft` mới nhất; stdout in dòng `runemark: brief <slug> (<briefId>)` trước khi `opencode` chạy | `bun test test/cli/open.test.ts` |
-| `AC-5` | `startRun` với actor agent trả `human_only`, `kind=needs_user`, message nêu `runemark open --brief <id>`, không tạo run, không ghi journal; MCP tool list có 11 tool và không có `run_start`; `POST /api/runs` với agent token trả `human_only` | `bun test test/state/run-create.test.ts`, `bun test test/server/api.test.ts` và `bun test test/skills/lint.test.ts` |
+| `AC-5` | `startRun` với actor agent trả `human_only`, `kind=needs_user`, message nêu `runemark open --brief <id>`, không tạo run, không ghi journal; MCP tool list không có `run_start`; `POST /api/runs` với agent token trả `human_only` | `bun test test/state/run-create.test.ts`, `bun test test/server/api.test.ts` và `bun test test/skills/lint.test.ts` |
 
 ## Câu hỏi mở
 

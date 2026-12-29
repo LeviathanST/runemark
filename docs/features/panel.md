@@ -3,7 +3,7 @@ serve-purpose: Mô tả panel runemark: các màn, tab, thông tin hiển thị,
 status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-22
-updated-on: 2026-12-28
+updated-on: 2026-12-29
 related-docs:
   - docs/principles.md
   - docs/decisions.md
@@ -49,7 +49,7 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 ### Màn hàng đợi
 
 - Gọi `GET /api/state` và `GET /api/projects`; panel map `projectId` sang `project.name`.
-- Mỗi card brief hiện tên project, chip `status`, `task`, `slug`, `updatedAt`. Bấm card mở màn chi tiết brief.
+- Mỗi card brief hiện tên project, chip `status`, `task`, `slug`, `updatedAt`, và badge `N nhận xét mở` khi brief có comment gốc chưa resolve. Bấm card mở màn chi tiết brief.
 - Màn hàng đợi không có rail trái; danh sách brief nằm ở các card giữa trang.
 - Cột phải `Tổng quan` hiện số brief, số project, số brief `ready` và số brief `draft`.
 - Hàng đợi có project không tìm thấy trong `/api/projects` thì hiện `projectId` thay cho tên.
@@ -57,8 +57,9 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 ### Màn chi tiết brief
 
 - Header gộp một dòng gồm nút `Về hàng đợi`, tên session `slug` cùng nút mũi tên mở modal thông tin brief, nút hành động (`Duyệt brief` khi brief `draft`, `Done` khi brief `ready` có ít nhất 1 run và mọi run `outcome=wrapped`, `Bỏ brief` khi brief chưa `done`), và chip `status`. Brief `done` ẩn nút sửa, duyệt, bỏ.
-- Tab dọc gồm `Tiêu chí` (`verify`, kèm số item), `Lượt chạy` (`runs`, kèm số run), `Quyết định` (`journal`, kèm số entry), `Thông tin brief` (`info`).
+- Tab dọc gồm `Tiêu chí` (`verify`, kèm số item), `Lượt chạy` (`runs`, kèm số run), `Quyết định` (`journal`, kèm số entry), `Nhận xét` (`comments`, kèm số comment mở), `Thông tin brief` (`info`).
 - Tab `Tiêu chí`: danh sách verify item theo thứ tự `code` tăng dần. Mỗi item hiện `code`, `text`, `group`, chip `state`, `updatedAt`, `evidence`, `reason`, badge khóa khi `lockedAt` khác null. Khi run đang mở, mỗi item hiện dropdown trạng thái `Đạt` / `Chưa đạt` / `Chưa kiểm` và nút `Lưu kết quả`; không cần bấm `Sửa kết quả` trước. Ô input chỉ hiện theo trạng thái chọn: `Đạt` hiện evidence; `Chưa đạt` hiện evidence và reason; `Chưa kiểm` hiện reason. Mục `group=human` ở state `chưa-làm` hoặc `chờ-human` luôn hiện badge `cần bạn chốt` và form `Kết quả <code>` ở trên các nút khác, kể cả khi còn `lockedAt` từ dữ liệu cũ. Mục `group=human` không hiện nút `Mở khóa`.
+- Tab `Nhận xét`: danh sách comment gốc của brief kèm field hoặc mã verify đích, `quote` và nhãn `đoạn đã đổi` khi quote không còn trong nội dung đích, `body`, `origin`, thời gian, replies, nút `Trả lời` và `Đánh dấu xong`. Form `Thêm nhận xét` chọn đích là field hoặc verify item, quote tùy chọn, body. Brief `dropped` hoặc `done` chỉ đọc danh sách. Luật và quyền chi tiết ở [brief-comments.md](../specs/brief-comments.md).
 - Tab `Lượt chạy`: card run gồm `attempt`, `branch`, `id`, `startedAt`, nhãn outcome; bấm card mở màn chi tiết run.
 - Tab `Quyết định`: bộ lọc `Tất cả`, `Quyết định`, `Hành động`, `Lỗi` kèm số đếm; mỗi card hiện chip `type`, chip `origin`, thời gian, tiêu đề, `why`, `rejected`, `evidence`, `refs`, `stale`.
 - Tab `Thông tin brief`: chỉ hiện `slug`, `status`, tên project, `projectId`, `createdAt`, `updatedAt`, `readyAt`, `id` và nút Sửa brief. `context`, `out`, `open` hiện trong modal thông tin brief, không ở tab này.

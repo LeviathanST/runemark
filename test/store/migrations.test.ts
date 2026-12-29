@@ -80,7 +80,8 @@ describe("migrations", () => {
     migrate(db, migrations);
 
     const version = db.query("PRAGMA user_version").get() as { user_version: number };
-    expect(version.user_version).toBe(6);
+    expect(version.user_version).toBe(7);
+    expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'brief_comments'").get()).not.toBeNull();
     expect(db.query("SELECT id, status FROM briefs WHERE id = 'b1'").get()).toEqual({
       id: "b1",
       status: "ready",

@@ -1,7 +1,7 @@
 ---
 serve-purpose: Agent đọc gì, dùng tool nào, skill tổ chức ra sao
 status: implemented
-updated-on: 2026-12-28
+updated-on: 2026-12-29
 ---
 
 # Agent-facing skills, instructions và tool surface
@@ -87,7 +87,7 @@ Năm reference:
 - `errors.md`: các câu lỗi wrap và việc phải làm, không được bịa.
 - `tools.md`: danh sách tool, input, khi nào gọi.
 
-### Tool surface: 11 tool MCP
+### Tool surface: 14 tool MCP
 
 | Tool | Khi gọi | Luật cứng |
 |---|---|---|
@@ -96,6 +96,9 @@ Năm reference:
 | `brief_create` | Tạo seed hoặc draft | Chỉ tạo, không tự ready |
 | `brief_update` | Sửa brief | Đang có run active thì bắt buộc reason, server ghi `brief_changed` |
 | `brief_submit` | Xin duyệt gate | Chỉ draft mới submit được |
+| `brief_comment_list` | Đọc comment và reply của brief | Trả comment gốc kèm `replies` và `quoteStale`; gồm cả comment đã resolve |
+| `brief_comment_create` | Tạo comment trên brief draft hoặc ready | Một đích là `field` hoặc `itemId`; brief dropped hoặc done bị từ chối |
+| `brief_comment_reply` | Trả lời comment gốc đang mở | Không reply comment đã resolve hay reply của reply; không resolve được |
 | `run_get` | Đọc trạng thái run | Kèm session, attempt, verify lúc wrap |
 | `run_list` | Liệt kê run của brief | Mới nhất trước theo `attempt DESC`; hiện không có phân trang |
 | `journal_add` | Ghi entry | Bắt buộc type, refs, decision, why |
@@ -103,7 +106,7 @@ Năm reference:
 | `verify_update` | Cập nhật mục verify | Agent bị từ chối khi đặt `đạt` hoặc `chưa-kiểm` cho mục nhóm human; vẫn được đặt `chờ-human` hoặc `chưa-đạt` kèm evidence và reason |
 | `wrap_request` | Đóng run | Trả lỗi có cấu trúc nếu thiếu trạng thái, reason, hoặc mục human chưa chốt |
 
-Không làm thành MCP tool: pointer, mở pane, worktree, attach session, notification, export, duyệt gate, mở run, chốt mục human. Mấy việc đó thuộc plugin, host adapter, panel hoặc server tự làm.
+Không làm thành MCP tool: pointer, mở pane, worktree, attach session, notification, export, duyệt gate, mở run, chốt mục human, resolve comment. Mấy việc đó thuộc plugin, host adapter, panel hoặc server tự làm.
 
 ### Chống drift giữa skill và tool
 

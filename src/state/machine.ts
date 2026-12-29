@@ -5,6 +5,7 @@ import {
   attachSession,
   confirmAlias,
   countAgentJournal,
+  createBriefComment as insertBriefComment,
   createProject,
   createRun,
   createVerifyItem,
@@ -12,21 +13,38 @@ import {
   findProjectByRootCommit,
   getActiveRun,
   getBrief,
+  getBriefComment,
   getRun,
   getVerifyItem,
   latestVerifyActor,
+  listCommentsByBrief,
   listRunsByBrief,
   listVerifyByBrief,
   nextAttempt,
   purgeBrief,
   recordAnchors,
   removeVerifyItem,
+  resolveBriefCommentRow,
   updateBriefFields,
   updateRun,
   updateVerifyItem,
 } from "../store/queries.ts";
 import { StateError, WrapError, type Issue } from "./errors.ts";
-import type { Actor, Brief, GitInfo, Project, Run, VerifyGroup, VerifyItem, VerifyState } from "../types.ts";
+import type {
+  Actor,
+  Brief,
+  BriefComment,
+  BriefCommentThread,
+  CommentField,
+  GitInfo,
+  Project,
+  Run,
+  VerifyGroup,
+  VerifyItem,
+  VerifyState,
+} from "../types.ts";
+
+const COMMENT_FIELDS: CommentField[] = ["task", "why", "context", "out", "open"];
 
 const HUMAN_ONLY = "human_only";
 const BRIEF_NOT_FOUND = "brief_not_found";
@@ -713,4 +731,134 @@ export function confirmProjectAlias(
 export function deleteBrief(db: Database, briefId: string, actor: Actor): void {
   requireHuman(actor);
   purgeBrief(db, briefId);
+}
+
+function requireCommentableBrief(brief: Brief): void {
+  if (brief.status === "dropped") {
+    throw new StateError("brief_dropped", "needs_user", "A dropped brief cannot be commented");
+  }
+  if (brief.status === "done") {
+    throw new StateError("brief_done", "needs_user", "A done brief cannot be commented");
+  }
+}
+
+function requireCommentBody(value: unknown): string {
+  const body = String(value ?? "").trim();
+  if (!body) {
+    throw new StateError("comment_body_required", "needs_user", "Comment body is required");
+  }
+  return body;
+}
+
+export function createBriefComment(
+  db: Database,
+  briefId: string,
+  input: { field?: string; itemId?: string; quote?: string; body?: string },
+  actor: Actor,
+): BriefComment {
+  const brief = requireBrief(db, briefId);
+  requireCommentableBrief(brief);
+  const body = requireCommentBody(input.body);
+  const hasField = input.field !== undefined && input.field !== null && String(input.field).trim() !== "";
+  const hasItem = input.itemId !== undefined && input.itemId !== null && String(input.itemId).trim() !== "";
+  if (hasField === hasItem) {
+    throw new StateError(
+      "comment_target_invalid",
+      "needs_user",
+      "A comment needs exactly one target: field or itemId",
+    );
+  }
+  let field: CommentField | null = null;
+  let verifyItemId: string | null = null;
+  if (hasField) {
+    const value = String(input.field);
+    if (!COMMENT_FIELDS.includes(value as CommentField)) {
+      throw new StateError(
+        "comment_target_invalid",
+        "needs_user",
+        `field must be one of ${COMMENT_FIELDS.join(", ")}`,
+      );
+    }
+    field = value as CommentField;
+  } else {
+    const item = getVerifyItem(db, String(input.itemId));
+    if (!item || item.briefId !== briefId) {
+      throw new StateError("comment_target_invalid", "needs_user", "Verify item does not belong to this brief");
+    }
+    verifyItemId = item.id;
+  }
+  return insertBriefComment(db, {
+    briefId,
+    field,
+    verifyItemId,
+    quote: String(input.quote ?? "").trim(),
+    body,
+    origin: actor.kind,
+  });
+}
+
+export function replyBriefComment(
+  db: Database,
+  commentId: string,
+  rawBody: unknown,
+  actor: Actor,
+): BriefComment {
+  const parent = getBriefComment(db, commentId);
+  if (!parent) {
+    throw new StateError("comment_not_found", "needs_user", `comment ${commentId} not found`);
+  }
+  if (parent.parentId !== null) {
+    throw new StateError("comment_target_invalid", "needs_user", "Replies attach to top-level comments only");
+  }
+  const brief = requireBrief(db, parent.briefId);
+  requireCommentableBrief(brief);
+  if (parent.resolvedAt) {
+    throw new StateError("comment_resolved", "needs_user", "This comment is already resolved");
+  }
+  const body = requireCommentBody(rawBody);
+  return insertBriefComment(db, {
+    briefId: parent.briefId,
+    parentId: parent.id,
+    quote: "",
+    body,
+    origin: actor.kind,
+  });
+}
+
+export function resolveBriefComment(db: Database, commentId: string, actor: Actor): BriefComment {
+  requireHuman(actor);
+  const comment = getBriefComment(db, commentId);
+  if (!comment) {
+    throw new StateError("comment_not_found", "needs_user", `comment ${commentId} not found`);
+  }
+  if (comment.parentId !== null) {
+    throw new StateError("comment_target_invalid", "needs_user", "Only top-level comments can be resolved");
+  }
+  const brief = requireBrief(db, comment.briefId);
+  requireCommentableBrief(brief);
+  if (comment.resolvedAt) return comment;
+  return resolveBriefCommentRow(db, comment.id, now());
+}
+
+export function listBriefComments(db: Database, briefId: string): BriefCommentThread[] {
+  const brief = requireBrief(db, briefId);
+  const rows = listCommentsByBrief(db, briefId);
+  const threads = new Map<string, BriefCommentThread>();
+  for (const row of rows) {
+    if (row.parentId !== null) continue;
+    let targetText = "";
+    if (row.field) {
+      targetText = brief[row.field];
+    } else if (row.verifyItemId) {
+      targetText = getVerifyItem(db, row.verifyItemId)?.text ?? "";
+    }
+    const quoteStale = row.quote.length > 0 && !targetText.includes(row.quote);
+    threads.set(row.id, { ...row, replies: [], quoteStale });
+  }
+  for (const row of rows) {
+    if (row.parentId === null) continue;
+    const thread = threads.get(row.parentId);
+    if (thread) thread.replies.push(row);
+  }
+  return [...threads.values()];
 }

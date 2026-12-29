@@ -6,6 +6,7 @@ import {
   createBrief,
   createMachine,
   createProject,
+  countOpenCommentsByBrief,
   findMachineByToken,
   getBrief,
   getRun,
@@ -26,12 +27,16 @@ import {
   addVerifyItem,
   approveBrief,
   attachSessionToRun,
+  createBriefComment,
   deleteBrief,
   deleteVerifyItem,
   dropBrief,
   editBriefByHuman,
   editVerifyDefinition,
+  listBriefComments,
   markBriefDone,
+  replyBriefComment,
+  resolveBriefComment,
   startRun,
   transitionVerify,
   unlockVerifyItem,
@@ -98,7 +103,11 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
     try {
       if (method === "GET" && path === "/api/state") {
         requireHuman(actor);
-        return json({ ok: true, briefs: listBriefs(db) });
+        const openComments = countOpenCommentsByBrief(db);
+        return json({
+          ok: true,
+          briefs: listBriefs(db).map((brief) => ({ ...brief, openComments: openComments.get(brief.id) ?? 0 })),
+        });
       }
 
       if (method === "GET" && path === "/api/projects") {
@@ -145,6 +154,7 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
           verify: listVerifyByBrief(db, brief.id),
           runs: listRunsByBrief(db, brief.id),
           journal: withStale(db, listJournalByBrief(db, brief.id)),
+          comments: listBriefComments(db, brief.id),
         });
       }
 
@@ -177,6 +187,36 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
       if (method === "POST" && parts.length === 4 && parts[1] === "briefs" && parts[3] === "done") {
         requireHuman(actor);
         return json({ ok: true, brief: markBriefDone(db, parts[2], actor) });
+      }
+
+      if (method === "POST" && parts.length === 4 && parts[1] === "briefs" && parts[3] === "comments") {
+        requireHuman(actor);
+        const body = (await request.json()) as {
+          field?: string;
+          itemId?: string;
+          quote?: string;
+          body?: string;
+        };
+        return json({
+          ok: true,
+          comment: createBriefComment(
+            db,
+            parts[2],
+            { field: body.field, itemId: body.itemId, quote: body.quote, body: body.body },
+            actor,
+          ),
+        });
+      }
+
+      if (method === "POST" && parts.length === 4 && parts[1] === "comments" && parts[3] === "replies") {
+        requireHuman(actor);
+        const body = (await request.json()) as { body?: string };
+        return json({ ok: true, comment: replyBriefComment(db, parts[2], body.body, actor) });
+      }
+
+      if (method === "POST" && parts.length === 4 && parts[1] === "comments" && parts[3] === "resolve") {
+        requireHuman(actor);
+        return json({ ok: true, comment: resolveBriefComment(db, parts[2], actor) });
       }
 
       if (method === "DELETE" && parts.length === 3 && parts[1] === "briefs") {

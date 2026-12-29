@@ -17,7 +17,7 @@ Khi chạy được, ngày làm việc đổi ở đúng một chỗ: bạn khô
 | Store SQLite | Brief, run, journal, verify items | Chín bảng, xem [store-schema.md](docs/specs/store-schema.md) |
 | HTTP server | Một writer duy nhất, API và panel | Bind loopback mặc định, token theo máy |
 | Panel | Hàng đợi, chi tiết brief, chi tiết run | Human sửa brief và verify có reason, xem [panel.md](docs/features/panel.md) |
-| MCP bridge | 11 tool cho agent | Agent không giữ token |
+| MCP bridge | 14 tool cho agent | Agent không giữ token |
 | Plugin OpenCode | Bind session vào run và chèn Runemark context block | Chạy trong OpenCode |
 | OpenCode host | `runemark open` mở session kèm mã run | `src/open.ts`, không có adapter khác |
 | Skill `work` | Router theo phase cho agent | Xem [docs/skills.md](docs/skills.md) |
@@ -40,7 +40,7 @@ Chi tiết từng phase ở [docs/architecture.md](docs/architecture.md) và [do
 Thứ tự này ở D36. Mỗi bước có một kiểm chứng riêng; bước sau không bắt đầu khi bước trước chưa xanh.
 
 1. **Store và state machine.** Schema chín bảng, luật chuyển trạng thái, gate và wrap. Spec bằng `spec-first` trước khi code. Kiểm chứng: test chuyển trạng thái sai bị từ chối, wrap thiếu reason bị từ chối.
-2. **MCP và skill router.** 11 tool, skill `work` gồm router, bốn protocol, năm reference, bốn ví dụ. Kiểm chứng: lint skill khớp schema thật.
+2. **MCP và skill router.** 14 tool, skill `work` gồm router, bốn protocol, năm reference, bốn ví dụ. Kiểm chứng: lint skill khớp schema thật.
 3. **Skill eval.** Bảy scenario trên máy thật, gồm `context-awareness`, mỗi scenario chạy ba lần, assert đọc từ store. Kiểm chứng: pass cứng 3/3.
 4. **Panel.** Các màn: token, hàng đợi, chi tiết brief, chi tiết run. Kiểm chứng: duyệt gate, chốt mục human, sửa brief hoặc verify có reason, wrap bằng tay trên server thật.
 

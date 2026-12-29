@@ -534,4 +534,95 @@ describe("http api", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("AC-2, AC-4 and AC-5 serve brief comments, keep approve open and reject agent resolve", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runemark-api-comments-"));
+    const dbPath = join(dir, "runemark.db");
+    const tokenPath = join(dir, "human.token");
+    const previous = process.env.RUNEMARK_DB;
+    process.env.RUNEMARK_DB = dbPath;
+    const started = startServer({ port: 0, tokenPath });
+    const humanToken = readHumanToken(tokenPath)!;
+    const humanHeaders = { authorization: `Bearer ${humanToken}`, "content-type": "application/json" };
+    const post = async (path: string, headers: Record<string, string>, body: unknown) =>
+      (await (
+        await fetch(`${started.url}${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).json()) as Record<string, any>;
+
+    try {
+      const project = await post("/api/projects", humanHeaders, { remote: "github.com/test/comments" });
+      const created = await post("/api/briefs", humanHeaders, {
+        projectId: project.project.id,
+        slug: "comments-api",
+        task: "Comment API",
+        why: "Check comments",
+      });
+      const briefId = created.brief.id;
+
+      const comment = await post(`/api/briefs/${briefId}/comments`, humanHeaders, {
+        field: "task",
+        quote: "Comment",
+        body: "Clarify this",
+      });
+      expect(comment.ok).toBe(true);
+      expect(comment.comment.origin).toBe("human");
+
+      const state = (await (
+        await fetch(`${started.url}/api/state`, { headers: humanHeaders })
+      ).json()) as Record<string, any>;
+      expect(state.briefs.find((brief: any) => brief.id === briefId).openComments).toBe(1);
+
+      const detail = (await (
+        await fetch(`${started.url}/api/briefs/${briefId}`, { headers: humanHeaders })
+      ).json()) as Record<string, any>;
+      expect(detail.comments.length).toBe(1);
+      expect(detail.comments[0].quoteStale).toBe(false);
+      expect(detail.comments[0].replies).toEqual([]);
+
+      const reply = await post(`/api/comments/${comment.comment.id}/replies`, humanHeaders, { body: "Reply here" });
+      expect(reply.ok).toBe(true);
+      expect(reply.comment.parentId).toBe(comment.comment.id);
+
+      const approved = await post(`/api/briefs/${briefId}/approve`, humanHeaders, {});
+      expect(approved.ok).toBe(true);
+      expect(approved.brief.status).toBe("ready");
+
+      const machine = await post("/api/machines", humanHeaders, { label: "comments-agent" });
+      const agentHeaders = { authorization: `Bearer ${machine.token}`, "content-type": "application/json" };
+      const agentList = await post("/api/tools/brief_comment_list", agentHeaders, { briefId });
+      expect(agentList.ok).toBe(true);
+      expect(agentList.result.length).toBe(1);
+      expect(agentList.result[0].replies.length).toBe(1);
+
+      const agentCreate = await post("/api/tools/brief_comment_create", agentHeaders, {
+        briefId,
+        field: "why",
+        body: "Agent note",
+      });
+      expect(agentCreate.ok).toBe(true);
+      expect(agentCreate.result.origin).toBe("agent");
+
+      const agentResolve = await post(`/api/comments/${comment.comment.id}/resolve`, agentHeaders, {});
+      expect(agentResolve.ok).toBe(false);
+      expect(agentResolve.code).toBe("human_only");
+
+      const resolved = await post(`/api/comments/${comment.comment.id}/resolve`, humanHeaders, {});
+      expect(resolved.ok).toBe(true);
+      expect(resolved.comment.resolvedAt).not.toBeNull();
+
+      const missing = await post(`/api/briefs/${briefId}/comments`, humanHeaders, { body: "no target" });
+      expect(missing.ok).toBe(false);
+      expect(missing.code).toBe("comment_target_invalid");
+    } finally {
+      started.server.stop(true);
+      started.db.close();
+      if (previous === undefined) delete process.env.RUNEMARK_DB;
+      else process.env.RUNEMARK_DB = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

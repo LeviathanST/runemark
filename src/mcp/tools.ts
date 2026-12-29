@@ -2,6 +2,9 @@ import type { Database } from "bun:sqlite";
 import { TOOL_NAMES } from "./tool-names.ts";
 import {
   addAgentJournal,
+  createBriefComment,
+  listBriefComments,
+  replyBriefComment,
   transitionVerify,
   updateBrief,
   wrapRun,
@@ -86,6 +89,43 @@ const tools = [
       type: "object",
       properties: { briefId: { type: "string" } },
       required: ["briefId"],
+    },
+  },
+  {
+    name: "brief_comment_list",
+    description: "List comments on a brief with replies and quoteStale flags.",
+    inputSchema: {
+      type: "object",
+      properties: { briefId: { type: "string" } },
+      required: ["briefId"],
+    },
+  },
+  {
+    name: "brief_comment_create",
+    description:
+      "Add a comment on a draft or ready brief. Give exactly one target: field or itemId. The agent cannot resolve comments.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        briefId: { type: "string" },
+        field: { type: "string", enum: ["task", "why", "context", "out", "open"] },
+        itemId: { type: "string" },
+        quote: { type: "string" },
+        body: { type: "string" },
+      },
+      required: ["briefId", "body"],
+    },
+  },
+  {
+    name: "brief_comment_reply",
+    description: "Reply to an open comment thread on a brief. The agent cannot resolve comments.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        commentId: { type: "string" },
+        body: { type: "string" },
+      },
+      required: ["commentId", "body"],
     },
   },
   {
@@ -221,6 +261,22 @@ export function callTool(
       }
       return { status: "needs_user", message: "Ask the human to approve the brief in the CLI or panel." };
     }
+    case "brief_comment_list":
+      return listBriefComments(db, String(args.briefId));
+    case "brief_comment_create":
+      return createBriefComment(
+        db,
+        String(args.briefId),
+        {
+          field: args.field as string | undefined,
+          itemId: args.itemId as string | undefined,
+          quote: args.quote as string | undefined,
+          body: args.body as string | undefined,
+        },
+        actor,
+      );
+    case "brief_comment_reply":
+      return replyBriefComment(db, String(args.commentId), args.body, actor);
     case "run_get": {
       const run = getRun(db, String(args.runId));
       if (!run) return { ok: false, message: "run not found" };

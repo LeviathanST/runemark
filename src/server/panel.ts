@@ -194,6 +194,12 @@ ${PANEL_CSS}
   function journalOf() {
     return state.detail ? (state.detail.journal || []) : [];
   }
+  function commentsOf() {
+    return state.detail ? (state.detail.comments || []) : [];
+  }
+  function openCommentCount() {
+    return commentsOf().filter(function (c) { return !c.resolvedAt; }).length;
+  }
   function activeRunOf() {
     return runsOf().find(function (r) { return !r.wrappedAt; }) || null;
   }
@@ -289,7 +295,7 @@ ${PANEL_CSS}
     state.detail = results[0];
     state.runData = null;
     state.screen = "brief";
-    state.subtab = ["verify", "runs", "journal", "info"].indexOf(subtab) >= 0 ? subtab : "verify";
+    state.subtab = ["verify", "runs", "journal", "comments", "info"].indexOf(subtab) >= 0 ? subtab : "verify";
     state.fontMenuOpen = false;
     resetView();
     state.paneReset = true;
@@ -417,7 +423,7 @@ ${PANEL_CSS}
 
   function queueCardHtml(brief) {
     return '<button class="queue-card" type="button" data-act="open-brief" data-id="' + esc(brief.id) + '">' +
-      '<span class="queue-card-head"><span class="queue-card-project">' + esc(projectName(brief.projectId)) + '</span>' + statusBadge(brief.status) + '</span>' +
+      '<span class="queue-card-head"><span class="queue-card-project">' + esc(projectName(brief.projectId)) + '</span>' + statusBadge(brief.status) + (brief.openComments ? '<span class="badge">' + esc(brief.openComments) + ' nhận xét mở</span>' : '') + '</span>' +
       '<span class="queue-card-title">' + esc(brief.task) + '</span>' +
       '<span class="queue-card-why">' + esc(brief.why) + '</span>' +
       '<span class="queue-card-foot"><span class="slug">' + esc(brief.slug) + '</span><span class="time">Cập nhật ' + esc(fmtShort(brief.updatedAt)) + '</span><span class="queue-card-cta">Mở brief ' + icon("arrowRight") + '</span></span>' +
@@ -979,19 +985,91 @@ ${PANEL_CSS}
     }).join("") + '</nav>';
   }
 
+  // ---------- Nhận xét ----------
+  function commentTargetLabel(comment) {
+    if (comment.field) return "Trường " + comment.field;
+    if (comment.verifyItemId) return "Mục " + (findItemCode(comment.verifyItemId) || comment.verifyItemId);
+    return "Chung";
+  }
+  function commentCreateFormHtml() {
+    const fields = ["task", "why", "context", "out", "open"];
+    let options = fields.map(function (field) {
+      return '<option value="field:' + field + '">Trường ' + field + '</option>';
+    }).join("");
+    options += verifyOf().map(function (item) {
+      return '<option value="verify:' + esc(item.id) + '">Mục ' + esc(item.code) + '</option>';
+    }).join("");
+    return '<form class="inline-form" data-form="comment-add" novalidate>' +
+      '<div class="inline-form-head"><span class="inline-form-title">Thêm nhận xét</span></div>' +
+      '<div class="inline-form-grid">' +
+        '<label class="field"><span class="field-label">Đích</span><select class="input" name="target">' + options + '</select></label>' +
+        '<label class="field"><span class="field-label">Quote (tùy chọn)</span><input class="input" name="quote" autocomplete="off" placeholder="Đoạn text được chọn"></label>' +
+        '<label class="field span-2"><span class="field-label">Nội dung</span><textarea class="input" name="body" rows="2"></textarea></label>' +
+      '</div>' +
+      '<p class="form-error" data-form-error role="alert"></p>' +
+      '<div class="form-actions"><button class="btn primary sm" type="button" data-act="form-submit" title="Gửi nhận xét" aria-label="Gửi nhận xét">' + icon("check") + '<span class="btn-text">Gửi nhận xét</span></button><button class="btn ghost sm" type="button" data-act="form-cancel" title="Hủy" aria-label="Hủy">' + icon("close") + '<span class="btn-text">Hủy</span></button></div>' +
+    '</form>';
+  }
+  function commentReplyFormHtml(commentId) {
+    return '<form class="inline-form" data-form="comment-reply" data-id="' + esc(commentId) + '" novalidate>' +
+      '<div class="inline-form-head"><span class="inline-form-title">Trả lời</span></div>' +
+      '<label class="field span-2"><span class="field-label">Nội dung</span><textarea class="input" name="body" rows="2"></textarea></label>' +
+      '<p class="form-error" data-form-error role="alert"></p>' +
+      '<div class="form-actions"><button class="btn primary sm" type="button" data-act="form-submit" title="Gửi trả lời" aria-label="Gửi trả lời">' + icon("check") + '<span class="btn-text">Gửi trả lời</span></button><button class="btn ghost sm" type="button" data-act="form-cancel" title="Hủy" aria-label="Hủy">' + icon("close") + '<span class="btn-text">Hủy</span></button></div>' +
+    '</form>';
+  }
+  function commentCardHtml(brief, comment) {
+    const canComment = brief.status !== "dropped" && brief.status !== "done";
+    const replies = comment.replies || [];
+    const stale = comment.quoteStale ? ' <span class="badge">đoạn đã đổi</span>' : '';
+    const quoteRow = comment.quote
+      ? '<div class="verify-detail-row"><span class="verify-detail-label">Quote</span><span class="verify-reason">' + esc(comment.quote) + '</span>' + stale + '</div>'
+      : '';
+    const replyRows = replies.map(function (r) {
+      return '<div class="verify-detail-row"><span class="verify-detail-label">' + esc(r.origin) + ' · ' + esc(fmtShort(r.createdAt)) + '</span><span class="verify-reason">' + esc(r.body) + '</span></div>';
+    }).join("");
+    const buttons = canComment && !comment.resolvedAt
+      ? '<div class="verify-actions"><button class="btn ghost sm" type="button" data-act="comment-reply-open" data-id="' + esc(comment.id) + '" title="Trả lời" aria-label="Trả lời">' + icon("edit") + '<span class="btn-text">Trả lời</span></button><button class="btn sm" type="button" data-act="comment-resolve" data-id="' + esc(comment.id) + '" title="Đánh dấu xong" aria-label="Đánh dấu xong">' + icon("check") + '<span class="btn-text">Đánh dấu xong</span></button></div>'
+      : '';
+    const replyForm = state.form && state.form.kind === "comment-reply" && state.form.itemId === comment.id ? commentReplyFormHtml(comment.id) : "";
+    return '<article class="verify-card' + (comment.resolvedAt ? '' : ' needs-human') + '" data-comment-id="' + esc(comment.id) + '">' +
+      '<div class="verify-head"><div class="verify-code-wrap"><span class="code-badge">Nhận xét</span><span class="group-tag ' + esc(comment.origin) + '">' + esc(comment.origin) + '</span><span class="verify-meta"><span class="dot-sep"></span><span>' + esc(commentTargetLabel(comment)) + '</span><span class="dot-sep"></span><span>' + esc(fmtShort(comment.createdAt)) + '</span></span></div>' +
+        '<div class="verify-badges"><span class="badge">' + (comment.resolvedAt ? "đã xong" : "mở") + '</span></div>' +
+      '</div>' +
+      quoteRow +
+      '<p class="verify-text">' + esc(comment.body) + '</p>' +
+      (replyRows ? '<div class="verify-detail">' + replyRows + '</div>' : '') +
+      buttons + replyForm +
+    '</article>';
+  }
+  function commentsSectionHtml(brief) {
+    const comments = commentsOf();
+    const canComment = brief.status !== "dropped" && brief.status !== "done";
+    const head = '<div class="section-head"><div><h2 class="section-title">Nhận xét <span class="title-count">' + comments.length + '</span></h2><p class="section-sub">' + openCommentCount() + ' đang mở. Chỉ human đánh dấu xong; agent trả lời qua MCP.</p></div>' +
+      (canComment ? '<div class="section-head-actions"><button class="btn ghost sm" type="button" data-act="comment-add-open" title="Thêm nhận xét" aria-label="Thêm nhận xét">' + icon("plus") + '<span class="btn-text">Thêm nhận xét</span></button></div>' : '') +
+      '</div>';
+    const addForm = canComment && state.form && state.form.kind === "comment-add" ? commentCreateFormHtml() : "";
+    const list = comments.length
+      ? '<div class="verify-list">' + comments.map(function (comment) { return commentCardHtml(brief, comment); }).join("") + '</div>'
+      : emptyBlock("Chưa có nhận xét nào.", "Thêm nhận xét để trao đổi với agent.");
+    return head + addForm + list;
+  }
+
   // ---------- Khung: màn brief và run ----------
   function khungBriefHtml(brief, items, runs, journal, opts) {
-    const valid = ["verify", "runs", "journal", "info"];
+    const valid = ["verify", "runs", "journal", "comments", "info"];
     const tab = valid.indexOf(state.subtab) >= 0 ? state.subtab : "verify";
     let content;
     if (tab === "runs") content = runsSectionHtml(brief, runs, { hideHead: true });
     else if (tab === "journal") content = journalSectionHtml(journal, "brief", { hideHead: true });
+    else if (tab === "comments") content = commentsSectionHtml(brief);
     else if (tab === "info") content = infoSectionHtml(brief, { hideHead: true });
     else content = verifySectionHtml(brief, items, Object.assign({}, opts, { hideHead: true }));
     const tabs = [
       { key: "verify", label: "Tiêu chí", count: items.length },
       { key: "runs", label: "Lượt chạy", count: runs.length },
       { key: "journal", label: "Quyết định", count: journal.length },
+      { key: "comments", label: "Nhận xét", count: openCommentCount() },
       { key: "info", label: "Thông tin brief", count: null }
     ];
     const mainHtml = droppedBanner(brief) + khungBriefHeaderHtml(brief) +
@@ -1142,7 +1220,7 @@ ${PANEL_CSS}
 
   function selectSection(tab) {
     if (state.screen !== "brief" && state.screen !== "run") return;
-    const valid = state.screen === "run" ? ["verify", "journal", "meta"] : ["verify", "runs", "journal", "info"];
+    const valid = state.screen === "run" ? ["verify", "journal", "meta"] : ["verify", "runs", "journal", "comments", "info"];
     if (valid.indexOf(tab) < 0) return;
     state.subtab = tab;
     state.form = null;
@@ -1165,6 +1243,17 @@ ${PANEL_CSS}
       return;
     }
     state.toast = "Đã duyệt brief.";
+    await reload();
+  }
+  async function performResolveComment(commentId) {
+    state.error = null;
+    try {
+      await api("/api/comments/" + encodeURIComponent(commentId) + "/resolve", { method: "POST", body: {} });
+    } catch (error) {
+      handleError(error, "Lỗi đánh dấu xong nhận xét");
+      return;
+    }
+    state.toast = "Đã đánh dấu xong nhận xét.";
     await reload();
   }
   async function performDrop(briefId) {
@@ -1343,6 +1432,45 @@ ${PANEL_CSS}
       return;
     }
 
+    if (kind === "comment-add") {
+      const target = val("target");
+      const quote = val("quote");
+      const body = val("body");
+      if (!target) { setFormError(form, "Chọn đích cho nhận xét."); return; }
+      if (!body) { setFormError(form, "Nội dung nhận xét không được rỗng (comment_body_required)."); return; }
+      const payload = target.indexOf("field:") === 0
+        ? { field: target.slice(6), quote: quote, body: body }
+        : { itemId: target.slice(7), quote: quote, body: body };
+      try {
+        await api("/api/briefs/" + encodeURIComponent(briefId) + "/comments", { method: "POST", body: payload });
+      } catch (error) {
+        if (error && error.status === 401) { handleError(error); return; }
+        setFormError(form, errorMessage(error));
+        return;
+      }
+      state.form = null;
+      state.toast = "Đã thêm nhận xét.";
+      await reload();
+      return;
+    }
+
+    if (kind === "comment-reply") {
+      const id = form.dataset.id || "";
+      const body = val("body");
+      if (!body) { setFormError(form, "Nội dung trả lời không được rỗng (comment_body_required)."); return; }
+      try {
+        await api("/api/comments/" + encodeURIComponent(id) + "/replies", { method: "POST", body: { body: body } });
+      } catch (error) {
+        if (error && error.status === 401) { handleError(error); return; }
+        setFormError(form, errorMessage(error));
+        return;
+      }
+      state.form = null;
+      state.toast = "Đã gửi trả lời.";
+      await reload();
+      return;
+    }
+
     if (kind === "brief-edit") {
       const id = form.dataset.id || briefId;
       const brief = currentBrief();
@@ -1403,9 +1531,20 @@ ${PANEL_CSS}
       case "open-brief": openBrief(el.dataset.id).catch(function (error) { handleError(error); }); break;
       case "open-run": openRun(el.dataset.id).catch(function (error) { handleError(error); }); break;
       case "back-brief": openBrief(el.dataset.id || (currentBrief() ? currentBrief().id : "")).catch(function (error) { handleError(error); }); break;
-      case "approve": performApprove(el.dataset.id).catch(function (error) { handleError(error); }); break;
+      case "approve": {
+        const id = el.dataset.id;
+        const brief = state.briefs.find(function (b) { return b.id === id; });
+        let openCount = brief && brief.openComments ? brief.openComments : 0;
+        if (state.screen === "brief" && currentBrief() && currentBrief().id === id) openCount = openCommentCount();
+        if (openCount > 0 && !window.confirm("Còn " + openCount + " nhận xét chưa xử lý. Duyệt brief luôn?")) break;
+        performApprove(id).catch(function (error) { handleError(error); });
+        break;
+      }
       case "drop": performDrop(el.dataset.id).catch(function (error) { handleError(error); }); break;
       case "done": performMarkDone(el.dataset.id).catch(function (error) { handleError(error); }); break;
+      case "comment-add-open": state.form = { kind: "comment-add" }; render(); break;
+      case "comment-reply-open": state.form = { kind: "comment-reply", itemId: el.dataset.id }; render(); break;
+      case "comment-resolve": performResolveComment(el.dataset.id).catch(function (error) { handleError(error); }); break;
       case "add-open": state.addOpen = true; state.form = null; render(); break;
       case "add-cancel": state.addOpen = false; render(); break;
       case "brief-edit-open": state.briefEditOpen = true; state.form = null; render(); break;
