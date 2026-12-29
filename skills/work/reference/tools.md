@@ -9,7 +9,7 @@
 | `brief_submit` | Ask the human to review | `briefId` |
 | `run_get` | Read a run and its sessions | `runId` |
 | `run_list` | List runs of a brief | `briefId` |
-| `journal_add` | Append a decision record | `briefId`, `runId`, `type`, `refs`, `decision`, `why` |
+| `journal_add` | Append a decision record | `briefId`, `runId`, `type`, `refs`, `decision`, `why`; `path:line` refs capture an excerpt, `path` refs read the whole file live |
 | `journal_search` | Find decisions | `briefId` or `runId`, optional `ref`, `type` |
 | `verify_update` | Move one verify item | `itemId`, `to`, optional `evidence`, `reason` |
 | `wrap_request` | Close a run | `runId` |

@@ -17,6 +17,7 @@ You are working inside a runemark workflow. The brief is the contract; the journ
 - Add a journal entry at every decision point, before the code that depends on it.
 - On wrap, `needs_user` issues go to the human. Do not invent reasons or evidence.
 - `refs` must point at real files or symbols you touched.
+- Use `path:line` when the decision is about a specific line: the server captures that line at journal time and the panel shows it later. Use `path` alone only when you mean the whole file: nothing is stored and the panel reads the file as it is now. Symbols and decision ids are labels only; URLs do not count as paths.
 - If a Runemark context block is active, follow it. If its phase or run is missing or unclear, ask before using run tools.
 
 ## Phase

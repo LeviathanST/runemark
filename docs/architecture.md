@@ -42,7 +42,7 @@ Trong phiên, không enforce cứng:
 
 - Agent tự ghi journal ở decision point theo skill. Tự chạy bằng chứng cho mục nhóm agent.
 - Plugin OpenCode chèn Runemark context block trước mỗi model call qua context hook. Block gồm phase, briefId/runId, verify còn mở, protocol cần đọc và next action; không nhét toàn bộ brief vào prompt.
-- Journal entry mang refs, tức đường dẫn file kèm dòng hoặc symbol mà quyết định nói tới, ví dụ entry J-3 ghi `src/store/runs.ts:42` và lý do snapshot chụp ở gate.
+- Journal entry mang refs, tức đường dẫn file kèm dòng hoặc symbol mà quyết định nói tới, ví dụ entry J-3 ghi `src/store/runs.ts:42` và lý do snapshot chụp ở gate. Ref `path:line` được chụp đúng dòng đó tại chỗ lúc ghi; ref `path` chỉ cả file và đọc sống khi xem.
 - Không chặn sửa code theo nghĩa của brief. Không có hook canh từng edit.
 
 Hai invariant rẻ mượn từ Filament:

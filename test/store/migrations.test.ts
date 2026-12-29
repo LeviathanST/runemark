@@ -80,7 +80,8 @@ describe("migrations", () => {
     migrate(db, migrations);
 
     const version = db.query("PRAGMA user_version").get() as { user_version: number };
-    expect(version.user_version).toBe(6);
+    expect(version.user_version).toBe(7);
+    expect(db.query("SELECT COUNT(*) AS count FROM pragma_table_info('journal_anchors') WHERE name IN ('excerpt', 'excerpt_line')").get()).toEqual({ count: 2 });
     expect(db.query("SELECT id, status FROM briefs WHERE id = 'b1'").get()).toEqual({
       id: "b1",
       status: "ready",

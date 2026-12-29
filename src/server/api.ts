@@ -8,6 +8,7 @@ import {
   createProject,
   findMachineByToken,
   getBrief,
+  getJournal,
   getRun,
   listBriefs,
   listJournalByBrief,
@@ -17,6 +18,7 @@ import {
   listRunsByBrief,
   listSessionsByRun,
   listVerifyByBrief,
+  readRefView,
   recordAnchors,
   revokeMachine,
   staleRefsForEntry,
@@ -260,6 +262,17 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
 
       if (method === "GET" && parts.length === 4 && parts[1] === "runs" && parts[3] === "journal") {
         return json({ ok: true, journal: withStale(db, listJournalByRun(db, parts[2])) });
+      }
+
+      if (method === "GET" && parts.length === 4 && parts[1] === "journal" && parts[3] === "ref") {
+        requireHuman(actor);
+        const entry = getJournal(db, parts[2]);
+        if (!entry) return json({ ok: false, message: "journal not found" }, 404);
+        const ref = url.searchParams.get("ref") || "";
+        if (!ref) return json({ ok: false, message: "missing ref" }, 400);
+        const run = entry.runId ? getRun(db, entry.runId) : null;
+        const baseDir = run?.cwd || process.cwd();
+        return json({ ok: true, ref, ...readRefView(db, entry.id, ref, baseDir) });
       }
 
       if (method === "POST" && parts.length === 4 && parts[1] === "runs" && parts[3] === "attach") {
