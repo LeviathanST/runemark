@@ -618,7 +618,15 @@ function refFilePath(ref: string): string {
   return match ? match[1] : ref;
 }
 
-function isPathRef(ref: string): boolean {
+export function refLine(ref: string): number | null {
+  const match = /:(\d+)(?::\d+)?$/.exec(ref);
+  return match ? Number(match[1]) : null;
+}
+
+const URL_REF = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+export function isPathRef(ref: string): boolean {
+  if (URL_REF.test(ref)) return false;
   const path = refFilePath(ref);
   return path.includes("/") || /\.[A-Za-z0-9]+$/.test(path);
 }
@@ -635,17 +643,108 @@ function hashFile(absolutePath: string): string | null {
   }
 }
 
+const EXCERPT_MAX = 1024;
+const REF_FILE_MAX = 200000;
+
+function readExcerpt(absolutePath: string, line: number): { line: number; text: string } | null {
+  let text: string;
+  try {
+    text = readFileSync(absolutePath, "utf8");
+  } catch {
+    return null;
+  }
+  const lines = text.split(/\r?\n/);
+  if (line < 1 || line > lines.length) return null;
+  const row = lines[line - 1];
+  const clipped = row.length > EXCERPT_MAX ? row.slice(0, EXCERPT_MAX) + "…" : row;
+  return { line, text: clipped };
+}
+
+export type JournalAnchor = {
+  ref: string;
+  path: string;
+  hash: string | null;
+  excerpt: string | null;
+  excerptLine: number | null;
+  createdAt: string;
+};
+
+export function getAnchor(db: Database, journalId: string, ref: string): JournalAnchor | null {
+  const row = db
+    .query(
+      `SELECT ref, path, hash, excerpt, excerpt_line, created_at
+       FROM journal_anchors WHERE journal_id = ? AND ref = ?`,
+    )
+    .get(journalId, ref) as {
+    ref: string;
+    path: string;
+    hash: string | null;
+    excerpt: string | null;
+    excerpt_line: number | null;
+    created_at: string;
+  } | null;
+  if (!row) return null;
+  return {
+    ref: row.ref,
+    path: row.path,
+    hash: row.hash,
+    excerpt: row.excerpt,
+    excerptLine: row.excerpt_line,
+    createdAt: row.created_at,
+  };
+}
+
+export type RefView =
+  | { kind: "line"; content: string; line: number; capturedAt: string; truncated: boolean }
+  | { kind: "file"; content: string | null; truncated: boolean; missing?: boolean }
+  | { kind: "none" };
+
+export function readRefView(db: Database, journalId: string, ref: string, baseDir: string): RefView {
+  const line = refLine(ref);
+  if (line !== null) {
+    const anchor = getAnchor(db, journalId, ref);
+    if (!anchor) return { kind: "none" };
+    return {
+      kind: "line",
+      content: anchor.excerpt || "",
+      line: anchor.excerptLine || line,
+      capturedAt: anchor.createdAt,
+      truncated: false,
+    };
+  }
+  if (!isPathRef(ref)) return { kind: "none" };
+  try {
+    const raw = readFileSync(anchorPath(refFilePath(ref), baseDir), "utf8");
+    const truncated = raw.length > REF_FILE_MAX;
+    return { kind: "file", content: truncated ? raw.slice(0, REF_FILE_MAX) : raw, truncated };
+  } catch {
+    return { kind: "file", content: null, truncated: false, missing: true };
+  }
+}
+
 export function recordAnchors(db: Database, journalId: string, refs: string[], baseDir: string): void {
   const at = now();
   for (const ref of refs) {
     if (!isPathRef(ref)) continue;
     const path = refFilePath(ref);
-    const hash = hashFile(anchorPath(path, baseDir));
+    const absolute = anchorPath(path, baseDir);
+    const hash = hashFile(absolute);
+    const line = refLine(ref);
+    const excerpt = line !== null ? readExcerpt(absolute, line) : null;
     db.query(
       `INSERT OR REPLACE INTO journal_anchors
-        (journal_id, ref, path, hash, exists_at_write, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(journalId, ref, path, hash, hash ? 1 : 0, at);
+        (journal_id, ref, path, hash, exists_at_write, created_at, excerpt, excerpt_line)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      journalId,
+      ref,
+      path,
+      hash,
+      hash ? 1 : 0,
+      at,
+      excerpt ? excerpt.text : null,
+      excerpt ? excerpt.line : null,
+    );
   }
 }
 

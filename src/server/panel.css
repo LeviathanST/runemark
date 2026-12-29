@@ -849,7 +849,7 @@ body[data-variant="ban"] .verify-text { font-size: 15px; line-height: 1.6; }
 .verify-detail-label { flex: 0 0 auto; font-size: 11.5px; font-weight: 500; color: var(--muted); min-width: 70px; }
 .verify-evidence { font-family: var(--font-mono); font-size: 12px; line-height: 1.55; color: var(--text-soft); background: var(--field); border: 1px solid var(--line-soft); border-radius: var(--radius-xs); padding: 3px 7px; overflow-wrap: anywhere; }
 .verify-reason { color: var(--text-soft); overflow-wrap: anywhere; }
-.verify-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.verify-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 13px; padding-top: 0; }
 body[data-variant="so"] .verify-actions { border-top-style: dashed; }
 .verify-actions .action-label { font-size: 11.5px; color: var(--muted); margin-right: 2px; }
 .verify-actions .spacer { flex: 1 1 auto; }
@@ -938,8 +938,10 @@ body[data-variant="muc"] .journal-why, body[data-variant="ban"] .journal-why { f
 .journal-field dd code, .journal-field dd .mono { color: var(--text-soft); }
 .journal-refs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .ref-label { font-size: 11px; font-weight: 500; color: var(--muted); margin-right: 2px; }
-.ref-chip { display: inline-flex; align-items: center; padding: 3px 7px; border-radius: var(--radius-xs); background: var(--field); border: 1px solid var(--line-soft); font-family: var(--font-mono); font-size: 11px; line-height: 1.35; color: var(--text-soft); overflow-wrap: anywhere; }
-.stale-chip { display: inline-flex; align-items: center; padding: 3px 7px; border-radius: var(--radius-xs); background: var(--danger-soft); border: 1px solid var(--danger-line); font-family: var(--font-mono); font-size: 11px; line-height: 1.35; color: var(--danger); overflow-wrap: anywhere; }
+.ref-chip { display: inline-flex; align-items: center; padding: 3px 7px; border-radius: var(--radius-xs); background: var(--surface-2); border: 1px solid var(--line-soft); font-family: var(--font-mono); font-size: 11px; line-height: 1.35; color: var(--text-soft); overflow-wrap: anywhere; }
+.ref-link { cursor: pointer; }
+.ref-link:hover { border-color: var(--line-strong); color: var(--text); }
+.reader-code { margin: 0; font-family: var(--font-mono); font-size: calc(12px * var(--font-scale)); line-height: 1.6; color: var(--text-soft); white-space: pre; overflow-x: auto; }
 .journal-empty-filter { padding: 16px 18px; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); color: var(--muted); font-size: 13px; }
 
 /* ---------- Thông tin brief / run & session ---------- */
@@ -989,7 +991,7 @@ body[data-variant="ban"] .wrap-title { font-weight: 600; font-size: 15.5px; }
 .issues-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12.5px; font-weight: 600; color: var(--danger); line-height: 1.4; }
 .issues-title .issues-count { margin-left: auto; font-family: var(--font-mono); font-size: 11px; font-weight: 400; white-space: nowrap; }
 .issues ul { display: flex; flex-direction: column; gap: 8px; }
-.issues li { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--danger-line); font-size: 12.5px; line-height: 1.5; color: var(--text-soft); }
+.issues li { display: flex; flex-direction: column; gap: 4px; padding-top: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-soft); }
 .issues li:first-child { border-top: 0; padding-top: 0; }
 .issue-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .issue-code { font-family: var(--font-mono); font-size: 11px; color: var(--danger); background: rgba(0, 0, 0, .18); padding: 2px 5px; border-radius: 3px; }
@@ -1406,7 +1408,13 @@ body[data-variant="khung"] .btn .icon { width: 16px; height: 16px; }
 body[data-variant="khung"] .btn.sm { width: 28px; min-width: 28px; min-height: 28px; padding: 0; }
 body[data-variant="khung"] .btn.lg { width: 42px; min-width: 42px; min-height: 42px; }
 body[data-variant="khung"] .btn.full { width: 100%; }
-body[data-variant="khung"] .wrap-card.compact .btn.full { width: 36px; min-width: 36px; min-height: 36px; align-self: flex-start; }
+body[data-variant="khung"] .wrap-card.compact .btn.full { width: 100%; min-width: 0; min-height: 36px; gap: 7px; font-size: 13px; }
+body[data-variant="khung"] .wrap-card.compact .btn.full .btn-text { display: inline; }
+body[data-variant="khung"] .verify-actions .btn,
+body[data-variant="khung"] .form-actions .btn { width: auto; min-width: 0; padding: 0 10px; gap: 6px; font-size: 12px; }
+body[data-variant="khung"] .verify-actions .btn .btn-text,
+body[data-variant="khung"] .form-actions .btn .btn-text { display: inline; }
+.reader-body .inline-form { margin-top: 0; }
 
 /* Topbar Khung: nút icon */
 body[data-variant="khung"] .topbar-actions .nav-btn { width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; gap: 0; justify-content: center; border-radius: var(--radius-sm); }
@@ -1427,7 +1435,7 @@ body[data-variant="khung"] .topbar-actions .nav-btn .icon { width: 15px; height:
 .khung-header .badge { flex: 0 0 auto; min-height: 22px; padding: 1px 8px; font-size: calc(11px * var(--font-scale)); }
 .khung-info-widget { position: absolute; right: 16px; bottom: 14px; z-index: 80; width: min(400px, calc(100% - 32px)); max-height: min(calc(100% - 28px), 64vh); overflow: hidden; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 0; box-shadow: 0 20px 50px rgba(0, 0, 0, .5); display: flex; flex-direction: column; animation: widget-in 160ms ease-out; }
 @keyframes widget-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.kiw-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 11px 12px 10px 16px; border-bottom: 1px solid var(--line-soft); background: var(--surface-2); }
+.kiw-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 11px 12px 10px 16px; background: var(--surface-2); }
 .kiw-kicker { font-size: 10px; font-weight: 600; letter-spacing: var(--label-track); text-transform: uppercase; color: var(--muted); }
 .kiw-slug { font-size: 11px; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .kiw-head .btn { margin-left: auto; flex: 0 0 auto; }
@@ -1438,7 +1446,7 @@ body[data-variant="khung"] .topbar-actions .nav-btn .icon { width: 15px; height:
 .kiw-meta-item { white-space: nowrap; }
 .kiw-title { margin: 0; font-family: var(--font-read); font-size: 18px; font-weight: 600; line-height: 1.28; letter-spacing: -.01em; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
 .kiw-why { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-soft); white-space: normal; overflow-wrap: anywhere; }
-.kiw-facts { display: flex; flex-direction: column; gap: 10px; margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.kiw-facts { display: flex; flex-direction: column; gap: 10px; margin-top: 2px; padding-top: 0; }
 .kiw-facts > div { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; align-items: baseline; }
 .kiw-facts dt { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
 .kiw-facts dd { margin: 0; font-size: 12.5px; line-height: 1.58; color: var(--text-soft); white-space: pre-line; overflow-wrap: anywhere; }
@@ -1468,7 +1476,7 @@ body[data-variant="khung"] .inner-split .kiw-why { font-size: calc(13.5px * var(
 .inner-tabs .kiw-main { gap: 8px; }
 .inner-split .kiw-main { gap: 10px; }
 .kiw-section { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; }
-.kiw-sec-head { display: flex; align-items: center; gap: 9px; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); background: var(--surface); }
+.kiw-sec-head { display: flex; align-items: center; gap: 9px; padding: 10px 14px; background: var(--surface); }
 .kiw-sec-icon { width: 26px; height: 26px; flex: 0 0 auto; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text-soft); display: inline-flex; align-items: center; justify-content: center; }
 .kiw-sec-icon .icon { width: 14px; height: 14px; }
 .kiw-sec-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
@@ -1482,7 +1490,7 @@ body[data-variant="khung"] .inner-split .kiw-why { font-size: calc(13.5px * var(
 .md-body > :last-child { margin-bottom: 0; }
 .md-body p { margin: 0 0 10px; }
 .md-body h1, .md-body h2, .md-body h3, .md-body h4, .md-body h5, .md-body h6 { margin: 16px 0 8px; font-family: var(--font-read); font-weight: 600; line-height: 1.3; color: var(--text); letter-spacing: -.01em; }
-.md-body h1 { font-size: calc(20px * var(--font-scale)); padding-bottom: 6px; border-bottom: 1px solid var(--line-soft); }
+.md-body h1 { font-size: calc(20px * var(--font-scale)); }
 .md-body h2 { font-size: calc(16.5px * var(--font-scale)); }
 .md-body h3 { font-size: calc(14.5px * var(--font-scale)); }
 .md-body h4, .md-body h5, .md-body h6 { font-family: var(--font-ui); font-size: calc(11.5px * var(--font-scale)); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-soft); }
@@ -1525,8 +1533,10 @@ body[data-variant="khung"] .pane-content .journal-title.md-body { color: var(--t
 @keyframes reader-in { from { opacity: 0; } to { opacity: 1; } }
 .reader-scrim { position: fixed; inset: 0; z-index: 500; background: rgba(0, 0, 0, .62); backdrop-filter: blur(2px); }
 .reader-modal { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 510; width: min(760px, calc(100vw - 32px)); max-height: min(80vh, 760px); display: flex; flex-direction: column; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--radius-md); box-shadow: 0 20px 50px rgba(0, 0, 0, .5); animation: reader-in 160ms ease-out; }
-.reader-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); background: var(--surface); }
+.reader-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--surface); }
+.reader-heading { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .reader-label { font-size: calc(11.5px * var(--font-scale)); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.reader-meta { font-size: calc(11.5px * var(--font-scale)); color: var(--muted); white-space: nowrap; }
 .reader-body { padding: 16px 20px 22px; overflow-y: auto; }
 .kiw-why.md-body { margin: 0; font-size: calc(13px * var(--font-scale)); line-height: 1.66; color: var(--text-soft); }
 .kiw-why.md-body p { margin: 0 0 7px; font-size: inherit; line-height: inherit; color: inherit; }
@@ -1745,7 +1755,7 @@ body[data-variant="khung"] .pane-content .ref-label { margin-right: 0; }
   .app-frame-khung .topbar { position: sticky; top: var(--demo-h); z-index: 200; order: 0; }
   .app-frame-khung .panes-main { order: 2; overflow: visible; }
   .app-frame-khung .panes-side { order: 3; border-left: 0; border-top: 1px solid var(--line); overflow: visible; padding: 16px 18px 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
-  .app-frame-khung.khung-run .panes-side { order: 2; display: flex; flex-direction: column; }
+  .app-frame-khung.khung-run .panes-side { order: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
   .app-frame-khung.khung-run .panes-main { order: 3; }
   .app-frame-khung .panes-main-col { height: auto; display: block; }
   .app-frame-khung .khung-header { position: sticky; top: calc(var(--demo-h) + var(--topbar-h)); z-index: 190; }
@@ -1763,6 +1773,7 @@ body[data-variant="khung"] .pane-content .ref-label { margin-right: 0; }
 }
 @media (max-width: 620px) {
   .app-frame-khung .panes-side { grid-template-columns: minmax(0, 1fr); padding: 14px 14px 16px; }
+  .app-frame-khung.khung-run .panes-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .app-frame-khung .pane-content { padding: 16px 14px 36px; }
   body[data-variant="khung"] .topbar-inner { padding: 0 12px; gap: 8px; }
   body[data-variant="khung"] .topbar .brand { font-size: 14px; }

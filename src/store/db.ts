@@ -258,6 +258,13 @@ CREATE INDEX idx_briefs_project ON briefs(project_id);
 `);
     },
   },
+  {
+    version: 7,
+    up: (db) => {
+      db.exec("ALTER TABLE journal_anchors ADD COLUMN excerpt TEXT;");
+      db.exec("ALTER TABLE journal_anchors ADD COLUMN excerpt_line INTEGER;");
+    },
+  },
 ];
 
 export function migrate(db: Database, list: Migration[] = migrations): void {

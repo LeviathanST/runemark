@@ -118,7 +118,8 @@ ${PANEL_CSS}
     pendingWidgetTop: false,
     railWidth: 236,
     sideWidth: 304,
-    reader: null
+    reader: null,
+    transition: null
   };
   if (state.token) {
     try { localStorage.setItem(STORAGE_KEY, state.token); } catch (err) {}
@@ -260,6 +261,7 @@ ${PANEL_CSS}
   }
   function resetView() {
     state.form = null;
+    state.transition = null;
     state.addOpen = false;
     state.briefEditOpen = false;
     state.declareEmpty = false;
@@ -377,12 +379,59 @@ ${PANEL_CSS}
   function readerModalHtml() {
     const r = state.reader;
     if (!r) return "";
+    let body;
+    if (r.code) {
+      const lines = String(r.raw || "").split("\\n");
+      const start = r.line || 1;
+      const numbered = lines.map(function (line, index) {
+        return String(start + index).padStart(4, " ") + "  " + line;
+      }).join("\\n");
+      body = '<div class="reader-body"><pre class="reader-code">' + esc(numbered) + '</pre></div>';
+    } else {
+      body = '<div class="reader-body md-body">' + renderMarkdown(r.raw) + '</div>';
+    }
     return '<div class="reader-scrim" data-act="reader-close" aria-hidden="true"></div>' +
       '<section class="reader-modal" role="dialog" aria-modal="true" aria-label="' + esc(r.label) + '">' +
-        '<div class="reader-head"><span class="reader-label">' + esc(r.label) + '</span>' +
+        '<div class="reader-head"><span class="reader-heading"><span class="reader-label">' + esc(r.label) + '</span>' +
+          (r.meta ? '<span class="reader-meta">' + esc(r.meta) + '</span>' : "") + '</span>' +
           '<button class="btn ghost sm" type="button" data-act="reader-close" title="Đóng" aria-label="Đóng">' + icon("close") + '<span class="btn-text">Đóng</span></button></div>' +
-        '<div class="reader-body md-body">' + renderMarkdown(r.raw) + '</div>' +
+        body +
       '</section>';
+  }
+  async function openRef(entryId, ref) {
+    state.error = null;
+    try {
+      const data = await api("/api/journal/" + encodeURIComponent(entryId) + "/ref?ref=" + encodeURIComponent(ref));
+      if (data.kind === "line") {
+        state.reader = {
+          label: ref,
+          meta: "",
+          raw: data.content || "",
+          code: true,
+          line: data.line || null
+        };
+      } else if (data.kind === "file") {
+        if (data.missing || data.content == null) {
+          state.reader = { label: ref, meta: "nội dung hiện tại", raw: "Không tìm thấy file ở đường dẫn của run.", code: false, line: null };
+        } else {
+          state.reader = {
+            label: ref,
+            meta: "nội dung hiện tại" + (data.truncated ? " (đã cắt bớt)" : ""),
+            raw: data.content,
+            code: true,
+            line: 1
+          };
+        }
+      } else {
+        state.reader = { label: ref, meta: "", raw: "Ref này không trỏ tới file hay dòng cụ thể.", code: false, line: null };
+      }
+      state.fontMenuOpen = false;
+      render();
+    } catch (error) {
+      if (error && error.status === 401) { handleError(error); return; }
+      state.reader = { label: ref, raw: "Không đọc được ref: " + errorMessage(error), code: false, line: null };
+      render();
+    }
   }
 
   // ---------- Khung: topbar, hàng đợi, màn token ----------
@@ -674,7 +723,7 @@ ${PANEL_CSS}
     const needsEvidence = selected === "đạt" || selected === "chưa-đạt";
     const needsReason = selected === "chưa-đạt" || selected === "chưa-kiểm";
     return '<form class="inline-form" data-form="result" data-id="' + esc(item.id) + '" novalidate>' +
-      '<div class="inline-form-head"><span class="inline-form-title">Kết quả ' + esc(item.code) + '</span><span class="section-hint">' + esc(item.state) + ' → chọn trạng thái cuối rồi lưu</span></div>' +
+      '<div class="inline-form-head"><span class="inline-form-title">Sửa kết quả ' + esc(item.code) + '</span><span class="section-hint">Đang là ' + esc(item.state) + '</span></div>' +
       '<div class="inline-form-grid">' +
         '<label class="field"><span class="field-label">Trạng thái</span><select class="input" name="to" data-result-to>' +
           '<option value=""' + (selected === "" ? " selected" : "") + '>Chọn trạng thái</option>' +
@@ -687,8 +736,32 @@ ${PANEL_CSS}
       '</div>' +
       '<p class="form-hint">Đạt cần evidence, không bắt buộc reason; Chưa đạt cần evidence và reason; Chưa kiểm cần reason.</p>' +
       '<p class="form-error" data-form-error role="alert"></p>' +
-      '<div class="form-actions"><button class="btn primary sm" type="button" data-act="form-submit" title="Lưu kết quả" aria-label="Lưu kết quả">' + icon("check") + '<span class="btn-text">Lưu kết quả</span></button></div>' +
+      '<div class="form-actions"><button class="btn primary sm" type="button" data-act="form-submit" title="Lưu kết quả" aria-label="Lưu kết quả">' + icon("check") + '<span class="btn-text">Lưu kết quả</span></button><button class="btn ghost sm" type="button" data-act="form-cancel" title="Hủy" aria-label="Hủy">' + icon("close") + '<span class="btn-text">Hủy</span></button></div>' +
     '</form>';
+  }
+  function transitionModalHtml() {
+    const t = state.transition;
+    if (!t) return "";
+    const item = findVerifyItem(t.itemId);
+    if (!item) return "";
+    const needsEvidence = t.to === "đạt" || t.to === "chưa-đạt";
+    const needsReason = t.to === "chưa-đạt" || t.to === "chưa-kiểm";
+    const label = "Chuyển " + item.code + " sang " + t.to;
+    return '<div class="reader-scrim" data-act="transition-close" aria-hidden="true"></div>' +
+      '<section class="reader-modal" role="dialog" aria-modal="true" aria-label="' + esc(label) + '">' +
+        '<div class="reader-head"><span class="reader-label">' + esc(item.code) + ' → ' + esc(t.to) + '</span>' +
+          '<button class="btn ghost sm" type="button" data-act="transition-close" title="Đóng" aria-label="Đóng">' + icon("close") + '<span class="btn-text">Đóng</span></button></div>' +
+        '<div class="reader-body">' +
+          '<form class="inline-form" data-form="transition" data-id="' + esc(item.id) + '" novalidate>' +
+            '<input type="hidden" name="to" value="' + esc(t.to) + '">' +
+            (needsEvidence ? '<label class="field"><span class="field-label">Bằng chứng (bắt buộc)</span><input class="input" name="evidence" autocomplete="off" value="' + esc(item.evidence || "") + '" placeholder="Lệnh chạy hoặc kết quả kiểm"></label>' : "") +
+            (needsReason ? '<label class="field"><span class="field-label">Lý do (bắt buộc)</span><input class="input" name="reason" autocomplete="off" value="' + esc(item.reason || "") + '" placeholder="Vì sao đổi kết quả này?"></label>' : "") +
+            '<p class="form-hint">Đây là chuyển trạng thái của ' + esc(item.code) + ': ' + esc(item.state) + ' → ' + esc(t.to) + '.</p>' +
+            '<p class="form-error" data-form-error role="alert"></p>' +
+            '<div class="form-actions"><button class="btn primary sm" type="button" data-act="form-submit" title="Lưu kết quả" aria-label="Lưu kết quả">' + icon("check") + '<span class="btn-text">Lưu kết quả</span></button><button class="btn ghost sm" type="button" data-act="transition-close" title="Hủy" aria-label="Hủy">' + icon("close") + '<span class="btn-text">Hủy</span></button></div>' +
+          '</form>' +
+        '</div>' +
+      '</section>';
   }
   function syncResultFields(form) {
     const select = form.querySelector("[data-result-to]");
@@ -763,6 +836,7 @@ ${PANEL_CSS}
     const locked = !!item.lockedAt;
     const form = state.form && state.form.itemId === item.id ? state.form : null;
     if (form) {
+      if (form.kind === "result") return resultFormHtml(item);
       if (form.kind === "definition") return definitionFormHtml(item);
       if (form.kind === "delete") return deleteFormHtml(item);
       if (form.kind === "unlock") return unlockFormHtml(item);
@@ -772,10 +846,19 @@ ${PANEL_CSS}
       actions += '<span class="action-label">Mục đang khóa</span>' +
         '<button class="btn sm" type="button" data-act="unlock-open" data-id="' + esc(item.id) + '" title="Mở khóa cho agent thử lại" aria-label="Mở khóa">' + icon("unlock") + '<span class="btn-text">Mở khóa</span></button>';
     }
+    if (opts.canEditResult) {
+      const decided = HUMAN_RESULT_STATES.indexOf(item.state) >= 0;
+      actions += '<span class="action-label">Chuyển</span>' +
+        '<button class="btn primary sm" type="button" data-act="transition-open" data-id="' + esc(item.id) + '" data-to="đạt" title="Chuyển sang Đạt" aria-label="Chuyển sang Đạt">' + icon("check") + '<span class="btn-text">Đạt</span></button>' +
+        '<button class="btn ghost sm" type="button" data-act="transition-open" data-id="' + esc(item.id) + '" data-to="chưa-đạt" title="Chuyển sang Chưa đạt" aria-label="Chuyển sang Chưa đạt">' + icon("alert") + '<span class="btn-text">Chưa đạt</span></button>' +
+        '<button class="btn ghost sm" type="button" data-act="transition-open" data-id="' + esc(item.id) + '" data-to="chưa-kiểm" title="Chuyển sang Chưa kiểm" aria-label="Chuyển sang Chưa kiểm">' + icon("clock") + '<span class="btn-text">Chưa kiểm</span></button>';
+      if (decided) {
+        actions += '<button class="btn ghost sm" type="button" data-act="result-edit-open" data-id="' + esc(item.id) + '" title="Sửa kết quả" aria-label="Sửa kết quả">' + icon("edit") + '<span class="btn-text">Sửa</span></button>';
+      }
+    }
     actions += '<button class="btn ghost sm" type="button" data-act="definition-open" data-id="' + esc(item.id) + '" title="Sửa định nghĩa" aria-label="Sửa định nghĩa">' + icon("sliders") + '<span class="btn-text">Sửa định nghĩa</span></button>' +
       '<button class="btn ghost sm" type="button" data-act="delete-open" data-id="' + esc(item.id) + '" title="Xóa" aria-label="Xóa">' + icon("trash") + '<span class="btn-text">Xóa</span></button>';
-    const result = opts.canEditResult ? resultFormHtml(item) : "";
-    return '<div class="verify-actions">' + actions + '</div>' + result;
+    return '<div class="verify-actions">' + actions + '</div>';
   }
   function verifyCardHtml(brief, item, opts) {
     const locked = !!item.lockedAt;
@@ -899,8 +982,10 @@ ${PANEL_CSS}
     const fields = [];
     if (view.rejected) fields.push('<div class="journal-field"><dt>Đã loại</dt><dd>' + mdBlockHtml(view.rejected, "Đã loại") + '</dd></div>');
     if (view.evidence) fields.push('<div class="journal-field"><dt>Bằng chứng</dt><dd>' + mdBlockHtml(view.evidence, "Bằng chứng") + '</dd></div>');
-    const refs = view.refs.length || view.stale.length
-      ? '<div class="journal-refs"><span class="ref-label">Refs</span>' + view.refs.map(function (r) { return '<span class="ref-chip">' + esc(r) + '</span>'; }).join("") + view.stale.map(function (s) { return '<span class="stale-chip">' + esc(s.ref) + ' (' + esc(s.status) + ')</span>'; }).join("") + '</div>'
+    const refs = view.refs.length
+      ? '<div class="journal-refs"><span class="ref-label">Refs</span>' + view.refs.map(function (r) {
+          return '<button class="ref-chip ref-link" type="button" data-act="ref-open" data-id="' + esc(j.id) + '" data-ref="' + esc(r) + '" title="Xem ref ' + esc(r) + '">' + esc(r) + '</button>';
+        }).join("") + '</div>'
       : "";
     return '<article class="journal-card type-' + category + '">' +
       '<div class="journal-top"><span class="type-chip">' + esc(j.type) + '</span><span class="origin-chip origin-' + esc(j.origin) + '">' + esc(j.origin) + '</span><time class="journal-time" datetime="' + esc(j.createdAt) + '">' + esc(fmtShort(j.createdAt)) + '</time></div>' +
@@ -1136,7 +1221,7 @@ ${PANEL_CSS}
     const prevKiwBody = document.querySelector(".khung-info-widget .kiw-body");
     const prevKiwScroll = prevKiwBody ? prevKiwBody.scrollTop : 0;
     document.body.dataset.fontSize = state.fontSize;
-    if (app) app.innerHTML = screenHtml() + readerModalHtml();
+    if (app) app.innerHTML = screenHtml() + readerModalHtml() + transitionModalHtml();
     applyWidths();
     const newPane = document.querySelector(".pane-content");
     if (newPane) newPane.scrollTop = state.paneReset ? 0 : prevPaneScroll;
@@ -1270,6 +1355,32 @@ ${PANEL_CSS}
       state.form = null;
       state.wrapIssues = null;
       state.toast = "Đã lưu " + item.code + ": " + to + ".";
+      await reload();
+      return;
+    }
+
+    if (kind === "transition") {
+      const id = form.dataset.id || "";
+      const item = findVerifyItem(id);
+      const pending = state.transition && state.transition.itemId === id ? state.transition : null;
+      if (!item || !pending) return;
+      const to = pending.to;
+      const needsEvidence = to === "đạt" || to === "chưa-đạt";
+      const needsReason = to === "chưa-đạt" || to === "chưa-kiểm";
+      const evidence = needsEvidence ? val("evidence") : "";
+      const reason = needsReason ? val("reason") : "";
+      if (needsEvidence && !evidence) { setFormError(form, "Trạng thái " + to + " cần bằng chứng khác rỗng (evidence_required)."); return; }
+      if (needsReason && !reason) { setFormError(form, "Trạng thái " + to + " cần reason khác rỗng (reason_required)."); return; }
+      try {
+        await api("/api/verify/" + encodeURIComponent(id), { method: "POST", body: { to: to, evidence: evidence, reason: reason } });
+      } catch (error) {
+        if (error && error.status === 401) { handleError(error); return; }
+        setFormError(form, errorMessage(error));
+        return;
+      }
+      state.transition = null;
+      state.wrapIssues = null;
+      state.toast = "Đã chuyển " + item.code + " sang " + to + ".";
       await reload();
       return;
     }
@@ -1428,6 +1539,21 @@ ${PANEL_CSS}
       case "brief-edit-open": state.briefEditOpen = true; state.form = null; render(); break;
       case "brief-edit-cancel": state.briefEditOpen = false; render(); break;
       case "form-cancel": state.form = null; render(); break;
+      case "transition-open":
+        state.transition = { itemId: el.dataset.id, to: el.dataset.to || "" };
+        state.form = null;
+        state.reader = null;
+        render();
+        break;
+      case "transition-close":
+        state.transition = null;
+        render();
+        break;
+      case "result-edit-open":
+        state.form = { kind: "result", itemId: el.dataset.id };
+        state.addOpen = false;
+        render();
+        break;
       case "definition-open": state.form = { kind: "definition", itemId: el.dataset.id }; render(); break;
       case "delete-open": state.form = { kind: "delete", itemId: el.dataset.id }; render(); break;
       case "unlock-open": state.form = { kind: "unlock", itemId: el.dataset.id }; render(); break;
@@ -1469,6 +1595,9 @@ ${PANEL_CSS}
         };
         state.fontMenuOpen = false;
         render();
+        break;
+      case "ref-open":
+        openRef(el.dataset.id || "", el.dataset.ref || "").catch(function (error) { handleError(error); });
         break;
       case "reader-close":
         state.reader = null;
@@ -1539,6 +1668,11 @@ ${PANEL_CSS}
       const step = e.key === "ArrowRight" ? 16 : -16;
       dragWidth(resizeHandle, state.railWidth, state.sideWidth, step);
       saveWidths();
+      return;
+    }
+    if (e.key === "Escape" && state.transition) {
+      state.transition = null;
+      render();
       return;
     }
     if (e.key === "Escape" && state.reader) {
