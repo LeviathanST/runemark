@@ -17,5 +17,6 @@
 | [specs/wrap-contract-hardening.md](specs/wrap-contract-hardening.md) | Evidence cho `đạt`, issue kind của wrap, `declareEmpty` human-only và khóa item nhóm agent sau `needs_user` |
 | [specs/open-selection.md](specs/open-selection.md) | Luật chọn brief của `runemark open`, cờ `--brief` và việc agent không mở được run |
 | [specs/cli-usage.md](specs/cli-usage.md) | CLI in usage khi thiếu tham số bắt buộc và output gọn của `runemark brief list` |
+| [specs/host-adapter-contract.md](specs/host-adapter-contract.md) | Hợp đồng host adapter: tự nạp skill và protocol, context block cho briefing và run, attach, binding MCP, token và eval |
 | [features/panel.md](features/panel.md) | Panel gồm màn nào, tab nào, hiển thị gì, human sửa được gì và journal ghi lại ra sao |
 | [../DESIGN.md](../DESIGN.md) | Bố cục, token, thành phần và luật giữ khớp thiết kế panel |
