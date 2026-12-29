@@ -18,7 +18,7 @@ Human và agent trao đổi ngay trên brief `draft` hoặc `ready` bằng comme
 
 ## Phạm vi
 
-- Trong: bảng `brief_comments` ở migration v7; tạo comment gốc, trả lời và resolve; quyền human và agent; quote lệch thì báo `quoteStale`; 3 MCP tool mới `brief_comment_list`, `brief_comment_create`, `brief_comment_reply` (tool surface từ 11 lên 14); tab `Nhận xét` trên panel; badge số comment mở trên card hàng đợi; confirm cảnh báo ở nút `Duyệt brief` khi còn comment mở; cập nhật `store-schema.md`, `docs/skills.md`, `docs/features/panel.md` và skill `work`.
+- Trong: bảng `brief_comments` ở migration v7; tạo comment gốc, trả lời và resolve; quyền human và agent; quote lệch thì báo `quoteStale`; 3 MCP tool mới `brief_comment_list`, `brief_comment_create`, `brief_comment_reply` (tool surface từ 11 lên 14); nút `Nhận xét` tại field và card verify item; tab `Nhận xét` trên panel làm inbox theo dõi; badge số comment mở trên card hàng đợi; confirm cảnh báo ở nút `Duyệt brief` khi còn comment mở; cập nhật `store-schema.md`, `docs/skills.md`, `docs/features/panel.md` và skill `work`.
 - Ngoài: không sửa hay xóa comment; không reaction, mention hay notification; không comment trên màn run hoặc journal; không highlight inline theo range ký tự; không đổi luật `approve` ở server; không ghi journal cho comment; không export hay sync; brief `dropped` hoặc `done` chỉ đọc comment.
 
 ## Mô hình dữ liệu
@@ -45,13 +45,14 @@ Bảng `brief_comments` thêm ở migration v7, bảng thứ mười của store
 
 ## Luồng chính
 
-### UC-1: Human tạo comment, trả lời và resolve trên panel
+### UC-1: Human tạo comment, trả lời và resolve tại component
 
-1. Trên màn brief `draft` hoặc `ready`, human mở tab `Nhận xét`, chọn đích là một field hoặc một verify item, nhập body và quote tùy chọn.
-2. Server kiểm brief không ở `dropped` hoặc `done`, target hợp lệ và thuộc brief, body khác rỗng, rồi tạo comment gốc `origin=human`.
-3. Human trả lời một comment gốc bằng `POST /api/comments/:id/replies`; reply có `origin=human`.
-4. Human bấm `Đánh dấu xong` gọi `POST /api/comments/:id/resolve`, server đặt `resolved_at`.
-5. Thao tác tạo, trả lời, resolve trên brief `dropped` hoặc `done` bị từ chối với `brief_dropped` hoặc `brief_done`.
+1. Trên màn brief `draft` hoặc `ready`, mỗi field `task`, `why`, `context`, `out`, `open` trong modal thông tin brief và mỗi card verify item có nút `Nhận xét` kèm số comment. Bấm nút mở thread ngay tại component cùng composer; đích lấy từ component, không chọn đích bằng dropdown.
+2. Human nhập body và quote tùy chọn. Server kiểm brief không ở `dropped` hoặc `done`, target hợp lệ và thuộc brief, body khác rỗng, rồi tạo comment gốc `origin=human`.
+3. Human trả lời một comment gốc ngay trong thread bằng `POST /api/comments/:id/replies`; reply có `origin=human`.
+4. Human bấm `Đánh dấu xong` trong thread gọi `POST /api/comments/:id/resolve`, server đặt `resolved_at`.
+5. Tab `Nhận xét` là inbox theo dõi: lọc `Tất cả`, `Đang mở`, `Đã xong`; mỗi card hiện đích, quote, body, state, số reply và nút `Mở tại vị trí` để mở modal đúng field hoặc nhảy về verify item và mở thread tại chỗ. Tab không có form thêm comment.
+6. Thao tác tạo, trả lời, resolve trên brief `dropped` hoặc `done` bị từ chối với `brief_dropped` hoặc `brief_done`.
 
 ### UC-2: Agent đọc comment, tạo comment và trả lời qua MCP
 
@@ -84,7 +85,7 @@ Bảng `brief_comments` thêm ở migration v7, bảng thứ mười của store
 | `AC-3` | Target sai bị từ chối `comment_target_invalid`: field ngoài enum, itemId không thuộc brief, thiếu hoặc có cả hai target ở comment gốc, reply của reply; reply vào comment đã resolve bị từ chối `comment_resolved`; `quoteStale` true khi quote không còn trong nội dung đích, false khi còn hoặc quote rỗng | `bun test test/state/brief-comments.test.ts` |
 | `AC-4` | MCP có đúng 14 tool gồm `brief_comment_list`, `brief_comment_create`, `brief_comment_reply`; agent token gọi được ba tool này; `brief_comment_list` trả comment gốc kèm `replies` và `quoteStale`; không có MCP tool resolve; skill lint xanh | `bun test test/state/brief-comments.test.ts`, `bun test test/skills/lint.test.ts` |
 | `AC-5` | Server vẫn approve brief `draft` khi còn comment mở; panel hiện confirm cảnh báo khi bấm `Duyệt brief` còn comment mở, hủy thì không gọi approve | `bun test test/server/api.test.ts` và bước thủ công: tạo comment mở trên brief draft, bấm `Duyệt brief`, thấy confirm có số comment; bấm hủy, brief vẫn `draft` |
-| `AC-6` | Panel có tab `Nhận xét` ở màn brief: thêm comment, trả lời, đánh dấu xong chạy; card hàng đợi hiện badge số comment mở; quote lệch hiện `đoạn đã đổi` | Bước thủ công trên panel: tạo comment có quote, sửa text field làm quote mất, thấy `đoạn đã đổi`; thêm reply, resolve, badge giảm |
+| `AC-6` | Panel có nút `Nhận xét` tại từng field và card verify item để thêm, trả lời, đánh dấu xong tại chỗ; tab `Nhận xét` là inbox có lọc và nút `Mở tại vị trí`; card hàng đợi hiện badge số comment mở; quote lệch hiện `đoạn đã đổi` | Bước thủ công trên panel: bấm `Nhận xét` tại field task, thêm comment có quote, sửa text field làm quote mất, thấy `đoạn đã đổi`; mở tab `Nhận xét` lọc `Đang mở`, bấm `Mở tại vị trí` tới đúng field; thêm reply, resolve, badge giảm |
 
 ## Câu hỏi mở
 
