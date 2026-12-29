@@ -478,4 +478,60 @@ describe("http api", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("AC-5 rejects agent POST /api/runs and drops run_start from the MCP surface", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runemark-api-open-"));
+    const dbPath = join(dir, "runemark.db");
+    const tokenPath = join(dir, "human.token");
+    const previous = process.env.RUNEMARK_DB;
+    process.env.RUNEMARK_DB = dbPath;
+    const started = startServer({ port: 0, tokenPath });
+    const humanToken = readHumanToken(tokenPath)!;
+    const humanHeaders = { authorization: `Bearer ${humanToken}`, "content-type": "application/json" };
+    const post = async (path: string, headers: Record<string, string>, body: unknown) =>
+      (await (
+        await fetch(`${started.url}${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).json()) as Record<string, any>;
+
+    try {
+      const project = await post("/api/projects", humanHeaders, { remote: "github.com/test/open" });
+      const brief = await post("/api/briefs", humanHeaders, {
+        projectId: project.project.id,
+        slug: "open-api",
+        task: "Open API",
+        why: "Check run start authorization",
+      });
+      await post(`/api/briefs/${brief.brief.id}/approve`, humanHeaders, {});
+      const machine = await post("/api/machines", humanHeaders, { label: "open-agent" });
+      const agentHeaders = { authorization: `Bearer ${machine.token}`, "content-type": "application/json" };
+
+      const agentRun = await post("/api/runs", agentHeaders, { briefId: brief.brief.id, cwd: dir });
+      expect(agentRun.ok).toBe(false);
+      expect(agentRun.code).toBe("human_only");
+      expect(agentRun.kind).toBe("needs_user");
+      expect(agentRun.message).toContain(`runemark open --brief ${brief.brief.id}`);
+
+      const agentToolResponse = await fetch(`${started.url}/api/tools/run_start`, {
+        method: "POST",
+        headers: agentHeaders,
+        body: JSON.stringify({ briefId: brief.brief.id }),
+      });
+      expect(agentToolResponse.status).toBe(404);
+      expect(await agentToolResponse.json()).toEqual({ ok: false, message: "unknown tool run_start" });
+
+      const humanRun = await post("/api/runs", humanHeaders, { briefId: brief.brief.id, cwd: dir });
+      expect(humanRun.ok).toBe(true);
+      expect(humanRun.run.attempt).toBe(1);
+    } finally {
+      started.server.stop(true);
+      started.db.close();
+      if (previous === undefined) delete process.env.RUNEMARK_DB;
+      else process.env.RUNEMARK_DB = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -3,7 +3,7 @@ serve-purpose: Mô tả panel runemark: các màn, tab, thông tin hiển thị,
 status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-22
-updated-on: 2026-12-23
+updated-on: 2026-12-28
 related-docs:
   - docs/principles.md
   - docs/decisions.md
@@ -58,7 +58,7 @@ Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem b
 
 - Header gộp một dòng gồm nút `Về hàng đợi`, tên session `slug` cùng nút mũi tên mở modal thông tin brief, nút hành động (`Duyệt brief` khi brief `draft`, `Done` khi brief `ready` có ít nhất 1 run và mọi run `outcome=wrapped`, `Bỏ brief` khi brief chưa `done`), và chip `status`. Brief `done` ẩn nút sửa, duyệt, bỏ.
 - Tab dọc gồm `Tiêu chí` (`verify`, kèm số item), `Lượt chạy` (`runs`, kèm số run), `Quyết định` (`journal`, kèm số entry), `Thông tin brief` (`info`).
-- Tab `Tiêu chí`: danh sách verify item theo thứ tự `code` tăng dần. Mỗi item hiện `code`, `text`, `group`, chip `state`, `updatedAt`, `evidence`, `reason`, badge khóa khi `lockedAt` khác null. Khi run đang mở, mỗi item có các nút chuyển nhanh `Đạt`, `Chưa đạt`, `Chưa kiểm`; bấm một nút mở popup chỉ với ô bắt buộc của trạng thái đích (`Đạt`: evidence; `Chưa đạt`: evidence và reason; `Chưa kiểm`: reason) rồi `Lưu kết quả` hoặc `Hủy`. Item đã có trạng thái cuối có thêm nút `Sửa` mở panel sửa kết quả inline (trạng thái, evidence, reason) với nút `Lưu kết quả` và `Hủy`; nút `Lưu kết quả` không hiện sẵn trên card khi chưa bấm `Sửa`.
+- Tab `Tiêu chí`: danh sách verify item theo thứ tự `code` tăng dần. Mỗi item hiện `code`, `text`, `group`, chip `state`, `updatedAt`, `evidence`, `reason`, badge khóa khi `lockedAt` khác null. Khi run đang mở, mỗi item có các nút chuyển nhanh `Đạt`, `Chưa đạt`, `Chưa kiểm`; bấm một nút mở popup chỉ với ô bắt buộc của trạng thái đích (`Đạt`: evidence; `Chưa đạt`: evidence và reason; `Chưa kiểm`: reason) rồi `Lưu kết quả` hoặc `Hủy`. Item đã có trạng thái cuối có thêm nút `Sửa` mở panel sửa kết quả inline (trạng thái, evidence, reason) với nút `Lưu kết quả` và `Hủy`; nút `Lưu kết quả` không hiện sẵn trên card khi chưa bấm `Sửa`. Mục `group=human` ở state `chưa-làm` hoặc `chờ-human` luôn hiện badge `cần bạn chốt`, kể cả khi còn `lockedAt` từ dữ liệu cũ; mục `group=human` không hiện nút `Mở khóa`.
 - Tab `Lượt chạy`: card run gồm `attempt`, `branch`, `id`, `startedAt`, nhãn outcome; bấm card mở màn chi tiết run.
 - Tab `Quyết định`: bộ lọc `Tất cả`, `Quyết định`, `Hành động`, `Lỗi` kèm số đếm; mỗi card hiện chip `type`, chip `origin`, thời gian, tiêu đề, `why`, `rejected`, `evidence`, `refs`. Mỗi ref là một chip xám bấm được; bấm mở modal đọc: ref `path:line` hiện đúng dòng đã chụp lúc ghi (đánh số dòng), ref `path` hiện toàn bộ nội dung file hiện tại ở base dir của run (entry không có run thì cwd server) với nhãn `nội dung hiện tại`, ref khác hiện dòng nói ref không trỏ tới file hay dòng cụ thể. Panel không hiện trạng thái lệch của ref.
 - Tab `Thông tin brief`: chỉ hiện `slug`, `status`, tên project, `projectId`, `createdAt`, `updatedAt`, `readyAt`, `id` và nút Sửa brief. `context`, `out`, `open` hiện trong modal thông tin brief, không ở tab này.
@@ -80,7 +80,7 @@ Bố cục ba pane, token, header gộp, modal thông tin brief, tab mục, mark
 
 1. Mọi thao tác sửa của human trên panel gửi `reason` khác rỗng, trừ việc đặt verify sang `đạt` (chỉ cần evidence): sửa brief, thêm, sửa, xóa mục verify, đổi state sang `chưa-đạt` hoặc `chưa-kiểm`, sửa evidence, reason, và unlock. Panel chặn tại client khi thiếu dữ liệu bắt buộc; server từ chối `reason_required` hoặc `evidence_required` và không đổi dữ liệu, không ghi journal.
 2. Mọi thao tác sửa thành công ghi journal `origin=human` với reason trong `decision` hoặc `why` nếu có theo bảng ở Mô hình dữ liệu. Journal không sửa và không xóa.
-3. Khóa verify chỉ chặn agent. Human sửa trực tiếp state, evidence, reason, `text`, `group` hoặc xóa mục đang khóa được mà không cần unlock; lần sửa thành công tự gỡ `locked_at`. Unlock thủ công vẫn giữ để human cho agent thử lại; unlock cần reason và ghi `verify_unlocked`.
+3. Khóa verify chỉ chặn agent và chỉ đặt cho mục `group=agent`; mục `group=human` không bị khóa. Human sửa trực tiếp state, evidence, reason, `text`, `group` hoặc xóa mục đang khóa được mà không cần unlock; lần sửa thành công tự gỡ `locked_at`. Unlock thủ công vẫn giữ cho mục `group=agent` để human cho agent thử lại; unlock cần reason và ghi `verify_unlocked`.
 4. Brief `dropped` hoặc `done` từ chối mọi sửa brief, sửa verify, unlock và drop; brief `done` cũng từ chối tạo run mới.
 5. Brief `draft`: sửa giữ `draft`, vẫn ghi journal.
 6. Brief `ready` và không có run active: sửa brief hoặc verify đưa brief về `draft` với `ready_at` null.
@@ -142,6 +142,7 @@ Bố cục ba pane, token, header gộp, modal thông tin brief, tab mục, mark
 | `AC-29` | Mỗi ref trong journal card là chip xám bấm được; bấm `path:line` mở modal đọc với đoạn đã chụp lúc ghi (đánh số dòng), bấm `path` mở modal với toàn bộ nội dung file hiện tại (nhãn `nội dung hiện tại`), bấm ref khác mở modal với dòng giải thích; không có chip trạng thái hay dòng hint trạng thái | Bước thủ công: mở journal của brief `refs-capture-demo`, bấm `notes.txt:5` thấy đúng dòng 5 không có chữ `(moi)` dù file đã sửa; bấm `notes.txt` thấy cả file có `(moi)`; bấm `D28` thấy dòng `Ref này không trỏ tới file hay dòng cụ thể.` |
 | `AC-30` | Lúc ghi journal, ref `path:line` chụp đúng dòng được nhắc (tối đa 1024 ký tự) và `path` không lưu nội dung; `GET /api/journal/:id/ref?ref=...` human token trả `kind: line` với dòng đã chụp, `kind: file` với nội dung file hiện tại ở base dir của run, `kind: none` cho ref khác hoặc URL; URL không bị chụp anchor | `bun test test/store/anchors.test.ts` và bước thủ công: gọi route trên với 3 loại ref |
 | `AC-31` | Không còn đường kẻ ngang trang trí trong nội dung: trên hàng action của verify card, dưới header modal đọc, dưới header modal thông tin brief, dưới tiêu đề section trong modal, dưới `h1` trong markdown, giữa các issue trong Wrap; vẫn giữ đường dưới topbar, dưới header gộp, đường kẻ dòng của bảng Info, bảng Thông tin brief và bảng trong markdown | Bước thủ công: mở một brief có run, card verify không có vạch trên hàng nút action; mở modal thông tin brief và modal đọc ref, không có vạch dưới header; mở tab Info của run và tab Thông tin brief, hai bảng vẫn có đường kẻ dòng |
+| `AC-32` | Mục `group=human` ở `chưa-làm` hoặc `chờ-human` hiện badge `cần bạn chốt` kể cả khi còn `locked_at` từ dữ liệu cũ; mục `human` không hiện nút `Mở khóa`; lưu verdict xong item thành final và `locked_at` null | Bước thủ công: mở run có mục `V4` nhóm human state `chờ-human` và `locked_at` khác null, thấy badge `cần bạn chốt` và không thấy nút `Mở khóa`, chọn `Đạt`, nhập evidence, bấm `Lưu kết quả`, item chuyển `đạt` và mất khóa; `bun test test/state/wrap-contract.test.ts` kiểm mục human không bị đặt khóa |
 
 ## Câu hỏi mở
 

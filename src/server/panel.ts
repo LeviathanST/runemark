@@ -712,7 +712,7 @@ ${PANEL_CSS}
   function verifyStats(items) {
     if (!items.length) return "Chưa có tiêu chí nào.";
     const count = function (s) { return items.filter(function (i) { return i.state === s; }).length; };
-    const locked = items.filter(function (i) { return i.lockedAt; }).length;
+    const locked = items.filter(function (i) { return i.lockedAt && i.group === "agent"; }).length;
     const parts = [count("đạt") + " đạt", count("chờ-human") + " chờ human", count("chưa-làm") + " chưa làm", count("chưa-đạt") + " chưa đạt"];
     if (count("chưa-kiểm")) parts.push(count("chưa-kiểm") + " chưa kiểm");
     if (locked) parts.push(locked + " đang khóa");
@@ -833,7 +833,7 @@ ${PANEL_CSS}
   function verifyActionsHtml(brief, item, opts) {
     const canEdit = opts.canEdit && brief.status !== "dropped" && brief.status !== "done";
     if (!canEdit) return "";
-    const locked = !!item.lockedAt;
+    const locked = !!item.lockedAt && item.group === "agent";
     const form = state.form && state.form.itemId === item.id ? state.form : null;
     if (form) {
       if (form.kind === "result") return resultFormHtml(item);
@@ -861,13 +861,13 @@ ${PANEL_CSS}
     return '<div class="verify-actions">' + actions + '</div>';
   }
   function verifyCardHtml(brief, item, opts) {
-    const locked = !!item.lockedAt;
+    const locked = !!item.lockedAt && item.group === "agent";
     const pendingHuman = item.group === "human" && (item.state === "chưa-làm" || item.state === "chờ-human");
     const badges = [];
-    if (pendingHuman && !locked) badges.push('<span class="badge no-dot need-badge" style="background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-line)">' + icon("clock") + ' cần bạn chốt</span>');
+    if (pendingHuman) badges.push('<span class="badge no-dot need-badge" style="background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-line)">' + icon("clock") + ' cần bạn chốt</span>');
     if (locked) badges.push('<span class="badge state-locked no-dot">' + icon("lock") + ' đang khóa</span>');
     badges.push(stateBadge(item.state));
-    let html = '<article class="verify-card' + (pendingHuman && !locked ? " needs-human" : "") + (locked ? " is-locked" : "") + '" data-verify-code="' + esc(item.code) + '">' +
+    let html = '<article class="verify-card' + (pendingHuman ? " needs-human" : "") + (locked ? " is-locked" : "") + '" data-verify-code="' + esc(item.code) + '">' +
       '<div class="verify-head">' +
         '<div class="verify-code-wrap"><span class="code-badge">' + esc(item.code) + '</span><span class="group-tag ' + esc(item.group) + '">nhóm ' + esc(item.group) + '</span>' +
           '<span class="verify-meta"><span class="dot-sep"></span><span>cập nhật ' + esc(fmtShort(item.updatedAt)) + '</span></span>' +

@@ -344,6 +344,13 @@ export function startRun(
   actor: Actor,
   meta: { cwd?: string; branch?: string; host?: string; machineId?: string | null } = {},
 ): Run {
+  if (actor.kind !== "human") {
+    throw new StateError(
+      HUMAN_ONLY,
+      "needs_user",
+      `Runs are opened by the human: run \`runemark open --brief ${briefId}\``,
+    );
+  }
   const brief = requireBrief(db, briefId);
   if (brief.status !== "ready") {
     throw new StateError(BRIEF_NOT_READY, "needs_user", "Only a ready brief can open a run");
@@ -516,7 +523,7 @@ export function wrapRun(
   const issues: Issue[] = [];
 
   for (const item of items) {
-    if (item.lockedAt) {
+    if (item.lockedAt && item.group === "agent") {
       issues.push({
         code: "verify_locked",
         kind: "needs_user",
@@ -538,7 +545,7 @@ export function wrapRun(
       issues.push({
         code: "verify_waiting_human",
         kind: "needs_user",
-        message: `${item.code} is waiting for the human`,
+        message: `${item.code} is waiting for the human verdict in the panel`,
         itemId: item.id,
       });
       continue;
@@ -564,7 +571,7 @@ export function wrapRun(
         issues.push({
           code: "verify_human_unconfirmed",
           kind: "needs_user",
-          message: `${item.code} has not been closed by the human`,
+          message: `${item.code} needs the human to choose a verdict in the panel`,
           itemId: item.id,
         });
       }
@@ -584,7 +591,7 @@ export function wrapRun(
     for (const issue of issues) {
       if (issue.kind !== "needs_user" || !issue.itemId || locked.has(issue.itemId)) continue;
       const item = items.find((entry) => entry.id === issue.itemId);
-      if (!item || item.lockedAt) continue;
+      if (!item || item.group === "human" || item.lockedAt) continue;
       updateVerifyItem(db, issue.itemId, { lockedAt: now() });
       locked.add(issue.itemId);
     }

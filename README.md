@@ -25,9 +25,10 @@ Run from a repository:
 ```sh
 runemark open
 runemark open <seed>
+runemark open --brief <slug|id>
 ```
 
-`open <seed>` starts an OpenCode briefing session with the project id and seed. `open` without a seed continues an active run, starts the newest ready brief, or resumes a draft briefing. The server and panel run at `http://127.0.0.1:7878` after setup.
+`open --brief <slug|id>` opens the chosen brief in the current project: a draft brief gets a briefing session, a ready brief gets a run (or continues its unwrapped run) and an OpenCode session with the Runemark context block. `open <seed>` starts an OpenCode briefing session with the project id and seed. `open` without a seed continues an active run, starts the newest ready brief, or resumes a draft briefing. Every run is opened by the human; agents cannot start one. The server and panel run at `http://127.0.0.1:7878` after setup.
 
 The `runemark mcp` command is the stdio MCP server configured in OpenCode. It reads the agent token and talks to the local HTTP server.
 
@@ -36,12 +37,14 @@ The `runemark mcp` command is the stdio MCP server configured in OpenCode. It re
 | Command | Purpose |
 |---|---|
 | `runemark setup` | Install tokens, OpenCode integration, MCP config and user service |
-| `runemark open [seed]` | Open a briefing, start/continue a run and attach the OpenCode session |
+| `runemark open [--brief <slug\|id>] [seed]` | Open a briefing, start/continue a run and attach the OpenCode session |
 | `runemark doctor` | Check database, tokens, server, OpenCode integration and service |
 | `runemark serve` | Run the HTTP server and panel |
 | `runemark mcp` | Run the stdio MCP server |
 | `runemark brief`, `runemark run`, `runemark verify`, `runemark wrap` | Human store operations |
 | `runemark attach`, `runemark pointer` | Session binding and context pointer used by the plugin |
+
+`runemark brief list` prints one line per brief with slug and status; `--status <status>[,<status>...]` filters by status, `--json` returns the full brief records. Status is colored on a terminal; missing required arguments print the command usage on stderr instead of calling the server.
 
 ## Development
 

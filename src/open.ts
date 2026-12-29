@@ -5,6 +5,7 @@ import { humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.
 export type OpenOptions = {
   cwd?: string;
   seed?: string;
+  brief?: string;
   opencodeBin?: string;
   base?: string;
   binPath?: string;
@@ -17,8 +18,8 @@ export type OpenResult = {
   briefId: string | null;
 };
 
-type Project = { id: string; canonicalRemote: string; rootCommit: string | null };
-type Brief = { id: string; projectId: string; status: string; createdAt: string };
+type Project = { id: string; name?: string; canonicalRemote: string; rootCommit: string | null };
+type Brief = { id: string; projectId: string; slug: string; status: string; createdAt: string };
 type Run = { id: string; briefId: string; wrappedAt: string | null };
 
 function gitValue(cwd: string, args: string[]): string | null {
@@ -75,6 +76,16 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
     throw new Error(`runemark server is not running at ${base}. Run \`runemark setup\` or \`runemark serve\`.`);
   }
 
+  const seed = options.seed?.trim();
+  const briefRequested = options.brief !== undefined;
+  const briefArg = options.brief?.trim() ?? "";
+  if (briefRequested && !briefArg) {
+    throw new Error("--brief needs a slug or brief id.");
+  }
+  if (briefArg && seed) {
+    throw new Error("Use either --brief <slug|id> or a seed, not both.");
+  }
+
   const projectsResponse = await request<{ projects: Project[] }>(base, humanToken, "/api/projects");
   const remote = gitValue(cwd, ["remote", "get-url", "origin"]) ?? `local:${cwd}`;
   const rootCommit = gitValue(cwd, ["rev-list", "--max-parents=0", "HEAD"])?.split("\n").pop() ?? null;
@@ -82,6 +93,9 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
     (item) => item.canonicalRemote === remote || (rootCommit && item.rootCommit === rootCommit),
   );
   if (!project) {
+    if (briefArg) {
+      throw new Error(`Brief "${briefArg}" not found in project for ${remote}.`);
+    }
     project = (
       await request<{ project: Project }>(base, humanToken, "/api/projects", "POST", {
         remote,
@@ -102,41 +116,52 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
   let prompt = "";
   let runId: string | null = null;
   let briefId: string | null = null;
-  const seed = options.seed?.trim();
 
-  if (seed) {
+  let selected: Brief | undefined;
+  if (briefArg) {
+    selected = briefs.find((brief) => brief.id === briefArg || brief.slug === briefArg);
+    if (!selected) {
+      throw new Error(`Brief "${briefArg}" not found in project ${project.name ?? project.id}.`);
+    }
+    if (selected.status === "dropped" || selected.status === "done") {
+      throw new Error(`Brief ${selected.slug} is ${selected.status} and cannot be opened.`);
+    }
+  } else if (!seed) {
+    const active = withRuns.find((entry) => entry.runs.some((run) => !run.wrappedAt));
+    const ready = withRuns.find((entry) => entry.brief.status === "ready");
+    const draft = withRuns.find((entry) => entry.brief.status === "draft");
+    selected = active?.brief ?? ready?.brief ?? draft?.brief;
+    if (!selected) {
+      throw new Error("No draft, ready brief, or active run in this project. Use `runemark open <seed>`.");
+    }
+  }
+
+  if (selected) {
+    briefId = selected.id;
+    const entry = withRuns.find((item) => item.brief.id === selected!.id);
+    const activeRun = entry?.runs.find((run) => !run.wrappedAt);
+    if (selected.status === "draft") {
+      prompt = `Runemark briefing for brief ${selected.id}. Follow skill work protocol briefing: read the brief with brief_get, update it with brief_update, then brief_submit. Do not edit code or start a run.`;
+    } else if (selected.status === "ready") {
+      if (activeRun) {
+        runId = activeRun.id;
+      } else {
+        const started = await request<{ run: Run }>(base, humanToken, "/api/runs", "POST", {
+          briefId: selected.id,
+          cwd,
+        });
+        runId = started.run.id;
+      }
+      prompt = "Continue the active run.";
+    }
+    console.log(`runemark: brief ${selected.slug} (${selected.id})`);
+  } else if (seed) {
     prompt = [
       `Runemark seed: ${seed}`,
       `Project ${project.id}.`,
       "Follow skill work protocol briefing: create a draft brief with brief_create, then call brief_submit.",
       "Do not edit code or start a run. Ask at most three questions with defaults.",
     ].join(" ");
-  } else {
-    const active = withRuns.find((entry) => entry.runs.some((run) => !run.wrappedAt));
-    if (active) {
-      const run = active.runs.find((item) => !item.wrappedAt)!;
-      runId = run.id;
-      briefId = active.brief.id;
-      prompt = "Continue the active run.";
-    } else {
-      const ready = withRuns.find((entry) => entry.brief.status === "ready");
-      if (ready) {
-        const started = await request<{ run: Run }>(base, humanToken, "/api/runs", "POST", {
-          briefId: ready.brief.id,
-          cwd,
-        });
-        runId = started.run.id;
-        briefId = ready.brief.id;
-        prompt = "Continue the active run.";
-      } else {
-        const draft = withRuns.find((entry) => entry.brief.status === "draft");
-        if (!draft) {
-          throw new Error("No draft, ready brief, or active run in this project. Use `runemark open <seed>`.");
-        }
-        briefId = draft.brief.id;
-        prompt = `Runemark briefing for brief ${draft.brief.id}. Follow skill work protocol briefing: read the brief with brief_get, update it with brief_update, then brief_submit. Do not edit code or start a run.`;
-      }
-    }
   }
 
   const env: Record<string, string> = {
