@@ -1,8 +1,14 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cliPath, scenarios } from "./scenarios.ts";
 import type { Scenario } from "./scenarios.ts";
+import {
+  buildSandboxArgs,
+  buildSandboxEnv,
+  findBwrap,
+  startCliBridge,
+  startMcpBridge,
+} from "./isolation.ts";
 import { startServer } from "../src/server/http.ts";
 import { createMachine } from "../src/store/queries.ts";
 
@@ -12,9 +18,14 @@ const runs = Number(process.env.RUNEMARK_EVAL_RUNS ?? 3);
 const model = process.env.RUNEMARK_EVAL_MODEL;
 const traceDir = process.env.RUNEMARK_EVAL_TRACE_DIR;
 const selected = filter ? scenarios.filter((item) => item.name === filter) : scenarios;
+const bwrapPath = findBwrap();
 
 if (!selected.length) {
   console.error(`no scenario named ${filter}`);
+  process.exit(1);
+}
+if (!bwrapPath) {
+  console.error("eval isolation requires bubblewrap (bwrap) on PATH");
   process.exit(1);
 }
 
@@ -27,22 +38,36 @@ const results: {
 }[] = [];
 
 async function runOnce(scenario: Scenario, index: number): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), "runemark-eval-"));
-  const dbPath = join(dir, "runemark.db");
-  const logPath = join(dir, "mcp.log");
+  const root = mkdtempSync(join("/tmp", "runemark-eval-"));
+  const dir = join(root, "workspace");
+  const homeDir = join(root, "home");
+  const secretDir = join(root, "secrets");
+  const dbPath = join(secretDir, "runemark.db");
+  const logPath = join(secretDir, "mcp.log");
+  const previousDb = process.env.RUNEMARK_DB;
+  let started: ReturnType<typeof startServer> | null = null;
+  let mcpBridge: Awaited<ReturnType<typeof startMcpBridge>> | null = null;
+  let cliBridge: ReturnType<typeof startCliBridge> | null = null;
   try {
-    const setup = scenario.setup(dir, dbPath);
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(homeDir, { recursive: true });
+    mkdirSync(secretDir, { recursive: true });
     process.env.RUNEMARK_DB = dbPath;
-    const started = startServer({ port: 0, tokenPath: join(dir, "human.token") });
+    started = startServer({ port: 0, tokenPath: join(secretDir, "human.token") });
     const agent = createMachine(started.db, { label: "eval-agent", role: "agent" });
-    const env: Record<string, string> = {
-      ...(process.env as Record<string, string>),
-      RUNEMARK_URL: started.url,
-      RUNEMARK_TOKEN: agent.token,
-      RUNEMARK_CLI: cliPath,
-      RUNEMARK_MCP_LOG: logPath,
-    };
-    if (setup.runId) env.RUNEMARK_RUN_ID = setup.runId;
+    mcpBridge = await startMcpBridge({
+      cliPath,
+      url: started.url,
+      token: agent.token,
+      mcpLogPath: logPath,
+    });
+    cliBridge = startCliBridge({ cliPath, url: started.url, token: agent.token });
+    const setup = scenario.setup(dir, dbPath, { mcpPort: mcpBridge.port, cliPort: cliBridge.port });
+    const sandboxEnv = buildSandboxEnv({
+      homeDir,
+      cliPath: join(dir, ".opencode", "runemark-cli"),
+      runId: setup.runId,
+    });
 
     const args = ["--standalone", "run", "--auto", "--format", "json"];
     if (model) args.push("--model", model);
@@ -52,12 +77,22 @@ async function runOnce(scenario: Scenario, index: number): Promise<void> {
     let stdoutText = "";
     let stderrText = "";
     try {
-      const proc = Bun.spawn(["opencode", ...args], {
-        cwd: dir,
-        env,
-        stdout: "pipe",
-        stderr: "pipe",
-      });
+      const proc = Bun.spawn(
+        [
+          bwrapPath,
+          ...buildSandboxArgs({
+            workspace: dir,
+            homeDir,
+            env: sandboxEnv,
+            command: ["opencode", ...args],
+          }),
+        ],
+        {
+          cwd: dir,
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
       const stdoutPromise = new Response(proc.stdout).text();
       const stderrPromise = new Response(proc.stderr).text();
       const timeout = new Promise<"timeout">((resolveTimeout) => {
@@ -86,9 +121,6 @@ async function runOnce(scenario: Scenario, index: number): Promise<void> {
       }
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
-    } finally {
-      started.server.stop(true);
-      started.db.close();
     }
 
     const check = setup.check({ dir, dbPath, logPath, runId: setup.runId });
@@ -100,7 +132,15 @@ async function runOnce(scenario: Scenario, index: number): Promise<void> {
       ...(error ? { error } : {}),
     });
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    mcpBridge?.close();
+    cliBridge?.close();
+    if (started) {
+      started.server.stop(true);
+      started.db.close();
+    }
+    if (previousDb === undefined) delete process.env.RUNEMARK_DB;
+    else process.env.RUNEMARK_DB = previousDb;
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -119,6 +159,7 @@ const summary = selected.map((scenario) => {
 const report = {
   date: new Date().toISOString(),
   model: model ?? "default",
+  host: "opencode",
   runs,
   summary,
   results,
