@@ -1147,7 +1147,7 @@ ${PANEL_CSS}
         return '<button class="ref-chip ref-link" type="button" data-act="discussion-goto-comment" data-id="' + esc(mention.id) + '" title="Tới comment">↩ ' + esc(snippet) + '</button>';
       }
       const targetSession = findCommentSession(mention.id);
-      const label = targetSession ? targetSession.title : mention.id;
+      const label = targetSession ? targetSession.title + " · " + sessionTargetLabel(targetSession) : mention.id;
       return '<button class="ref-chip ref-link" type="button" data-act="discussion-open-session" data-id="' + esc(mention.id) + '" title="Mở phiên được nhắc">→ Phiên: ' + esc(label) + '</button>';
     }).join("") + '</div>';
   }
@@ -1252,6 +1252,25 @@ ${PANEL_CSS}
           : emptyBlock("Chưa có phiên bàn luận nào.", "Bấm Tạo bàn luận cạnh field hoặc mục verify để mở phiên đầu tiên."));
     return head + filters + list;
   }
+  function sessionTargetContextHtml(brief, session) {
+    if (session.field) {
+      return '<div class="verify-card" data-target-context="field:' + esc(session.field) + '">' +
+        '<div class="verify-head"><div class="verify-code-wrap"><span class="code-badge">Trường ' + esc(session.field) + '</span></div></div>' +
+        '<div class="md-body verify-text">' + renderMarkdown(brief[session.field] || "") + '</div>' +
+      '</div>';
+    }
+    if (session.verifyItemId) {
+      const item = findVerifyItem(session.verifyItemId);
+      if (!item) {
+        return '<div class="verify-card"><div class="verify-head"><div class="verify-code-wrap"><span class="code-badge">Mục verify</span></div></div><p class="section-hint">Không tìm thấy mục verify.</p></div>';
+      }
+      return '<div class="verify-card" data-target-context="item:' + esc(session.verifyItemId) + '">' +
+        '<div class="verify-head"><div class="verify-code-wrap"><span class="code-badge">' + esc(item.code) + '</span><span class="group-tag ' + esc(item.group) + '">nhóm ' + esc(item.group) + '</span>' + stateBadge(item.state) + '</div></div>' +
+        '<div class="md-body verify-text">' + renderMarkdown(item.text) + '</div>' +
+      '</div>';
+    }
+    return "";
+  }
   function discussionModalHtml() {
     const d = state.discussion;
     if (!d) return "";
@@ -1294,6 +1313,7 @@ ${PANEL_CSS}
         : "";
       body = '<div class="section-head"><div><h2 class="section-title">' + esc(session.title) + ' <span class="badge">' + esc(session.status) + '</span></h2><p class="section-sub">' + esc(sessionTargetLabel(session)) + ' · ' + (session.comments || []).length + ' bình luận</p></div>' +
         '<div class="section-head-actions"><button class="btn ghost sm" type="button" data-act="discussion-back-list" data-target="' + esc(sessionTargetKey(session)) + '" title="Danh sách phiên" aria-label="Danh sách phiên">' + icon("arrowLeft") + '<span class="btn-text">Danh sách phiên</span></button>' + statusButton + '</div></div>' +
+        '<p class="section-sub">Component được đề cập</p>' + sessionTargetContextHtml(brief, session) +
         '<div class="verify-list">' + discussionTimelineHtml(session, canComment) + '</div>' +
         (canComment
           ? discussionComposerHtml(session)
@@ -1874,7 +1894,15 @@ ${PANEL_CSS}
         break;
       case "discussion-goto-comment": {
         const target = document.querySelector('[data-comment-id="' + (el.dataset.id || "") + '"]');
-        if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
+        if (target) {
+          target.scrollIntoView({ block: "center", behavior: "smooth" });
+          if (target.animate) {
+            target.animate(
+              [{ opacity: 0.35 }, { opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }],
+              { duration: 900, easing: "ease-in-out" }
+            );
+          }
+        }
         break;
       }
       case "discussion-filter": state.discussionFilter = el.dataset.filter || "all"; render(); break;
