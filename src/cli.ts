@@ -4,6 +4,8 @@ import { humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.
 import { startServer } from "./server/http.ts";
 import { doctorRunemark, setupRunemark } from "./install.ts";
 import { runemarkOpen } from "./open.ts";
+import { buildInjectedContext } from "./injected-context.ts";
+import type { PointerPhase } from "./pointer.ts";
 
 const base = (process.env.RUNEMARK_URL ?? "http://127.0.0.1:7878").replace(/\/$/, "");
 const token = process.env.RUNEMARK_TOKEN ?? readHumanToken() ?? "";
@@ -32,6 +34,37 @@ function usageError(missing: string, usage: string): never {
 function requireText(value: unknown, missing: string, usage: string): string {
   if (typeof value !== "string" || value.trim().length === 0) usageError(missing, usage);
   return value;
+}
+
+const POINTER_USAGE = "runemark pointer --run <runId> | --brief <briefId> | --project <projectId>";
+const CONTEXT_USAGE = "runemark context --run <runId> | --brief <briefId> | --project <projectId>";
+
+type PointerTarget = { kind: "run" | "brief" | "project"; id: string };
+
+function parsePointerTarget(options: Record<string, string | boolean>, usage: string): PointerTarget {
+  const candidates: PointerTarget[] = [];
+  for (const kind of ["run", "brief", "project"] as const) {
+    const value = options[kind];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || value.trim().length === 0) {
+      usageError(`--${kind} value`, usage);
+    }
+    candidates.push({ kind, id: value.trim() });
+  }
+  if (!candidates.length) usageError("--run, --brief or --project", usage);
+  if (candidates.length > 1) printUsageError("Use only one of --run, --brief or --project.", usage);
+  return candidates[0];
+}
+
+async function fetchPointer(target: PointerTarget): Promise<{ phase: PointerPhase; changed: boolean; pointer: string }> {
+  const path =
+    target.kind === "run"
+      ? `/api/runs/${encodeURIComponent(target.id)}/pointer`
+      : target.kind === "brief"
+        ? `/api/briefs/${encodeURIComponent(target.id)}/pointer`
+        : `/api/projects/${encodeURIComponent(target.id)}/pointer`;
+  const data = await api(path);
+  return { phase: data.phase, changed: Boolean(data.changed), pointer: String(data.pointer ?? "") };
 }
 
 function flags(args: string[]): Record<string, string | boolean> {
@@ -113,6 +146,7 @@ function printHelp(): void {
   console.log(line("doctor", "check database, tokens, server and integration"));
   console.log(line("serve", "run the HTTP server and web panel"));
   console.log(line("mcp", "run the stdio MCP server"));
+  console.log(line("context --run|--brief|--project <id>", "return injected context for a host adapter"));
   console.log("");
   console.log(paint("1", "HUMAN STORE"));
   console.log(line("brief list|show|create", "read or create briefs (list: --status, --json)"));
@@ -459,9 +493,22 @@ async function main(): Promise<void> {
 
   if (command === "pointer") {
     const pointerOptions = flags(process.argv.slice(2));
-    const runId = requireText(pointerOptions.run, "--run", "runemark pointer --run <runId>");
-    const data = await api(`/api/runs/${encodeURIComponent(runId)}/pointer`);
-    console.log(data.pointer);
+    const target = parsePointerTarget(pointerOptions, POINTER_USAGE);
+    const state = await fetchPointer(target);
+    console.log(state.pointer);
+    return;
+  }
+
+  if (command === "context") {
+    const contextOptions = flags(process.argv.slice(2));
+    const target = parsePointerTarget(contextOptions, CONTEXT_USAGE);
+    const state = await fetchPointer(target);
+    const injected = buildInjectedContext({
+      phase: state.phase,
+      pointer: state.pointer,
+      includeResuming: state.changed,
+    });
+    console.log(injected.text);
     return;
   }
 

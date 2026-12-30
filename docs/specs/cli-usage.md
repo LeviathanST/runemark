@@ -39,7 +39,8 @@ Thiếu tham số bắt buộc: in ra stderr một dòng nêu tên tham số thi
 | `wrap` | `<runId>` | `runemark wrap <runId>` |
 | `log` | `<runId>` | `runemark log <runId>` |
 | `attach` | `--run`, `--session` | `runemark attach --run <runId> --session <sessionId> [--host-ref <ref>]` |
-| `pointer` | `--run` | `runemark pointer --run <runId>` |
+| `pointer` | một trong `--run`, `--brief`, `--project` | `runemark pointer --run <runId> \| --brief <briefId> \| --project <projectId>` |
+| `context` | một trong `--run`, `--brief`, `--project` | `runemark context --run <runId> \| --brief <briefId> \| --project <projectId>` |
 | `journal add` | `--brief`, `--decision`, `--why` | `runemark journal add --brief <briefId> --decision <text> --why <text> [--type <type>] [--refs <a,b>] [--rejected <text>] [--evidence <text>]` |
 
 `runemark brief list [--status <status>[,<status>...]] [--json]`:

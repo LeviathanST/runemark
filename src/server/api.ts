@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { TOOL_NAMES } from "../mcp/tool-names.ts";
 import { callTool } from "../mcp/tools.ts";
-import { pointerForRun } from "../pointer.ts";
+import { pointerStateForBrief, pointerStateForProject, pointerStateForRun } from "../pointer.ts";
 import {
   createBrief,
   createMachine,
@@ -284,7 +284,18 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
       }
 
       if (method === "GET" && parts.length === 4 && parts[1] === "runs" && parts[3] === "pointer") {
-        return json({ ok: true, pointer: pointerForRun(db, parts[2]) });
+        const state = pointerStateForRun(db, parts[2]);
+        return json({ ok: true, phase: state.phase, changed: Boolean(state.changed), pointer: state.text });
+      }
+
+      if (method === "GET" && parts.length === 4 && parts[1] === "briefs" && parts[3] === "pointer") {
+        const state = pointerStateForBrief(db, parts[2]);
+        return json({ ok: true, phase: state.phase, changed: false, pointer: state.text });
+      }
+
+      if (method === "GET" && parts.length === 4 && parts[1] === "projects" && parts[3] === "pointer") {
+        const state = pointerStateForProject(db, parts[2]);
+        return json({ ok: true, phase: state.phase, changed: false, pointer: state.text });
       }
 
       if (method === "POST" && parts.length === 4 && parts[1] === "runs" && parts[3] === "wrap") {
