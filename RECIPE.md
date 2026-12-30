@@ -58,5 +58,6 @@ Mục lục ở [docs/index.md](docs/index.md).
 - Bố cục và chuẩn thiết kế panel: [DESIGN.md](DESIGN.md)
 - Quyết định đã chốt: [docs/decisions.md](docs/decisions.md)
 - Kiến trúc và user story: [docs/architecture.md](docs/architecture.md)
+- Vòng đời brief và injected context: [docs/brief-lifecycle.md](docs/brief-lifecycle.md)
 - Skill và tool: [docs/skills.md](docs/skills.md)
 - Câu hỏi chưa quyết: [docs/open-questions.md](docs/open-questions.md)
