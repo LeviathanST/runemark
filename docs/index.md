@@ -10,8 +10,8 @@
 | [skills.md](skills.md) | Agent đọc gì, dùng tool nào, skill tổ chức ra sao |
 | [open-questions.md](open-questions.md) | Còn câu nào chưa quyết, và hệ quả nếu để lâu là gì |
 | [roadmap.md](roadmap.md) | Milestone nào trước, mốc nào là MVP, đóng mỗi mốc bằng bằng chứng gì |
-| [specs/index.md](specs/index.md) | Cụm spec: store schema, state machine, wrap contract, host adapter, open selection và CLI usage |
-| [features/index.md](features/index.md) | Cụm feature: đặc tả bề mặt và tính năng |
-| [evals/index.md](evals/index.md) | Cụm eval: kết quả eval các milestone |
-| [research/index.md](research/index.md) | Cụm research: ghi chép research về harness và awareness |
+| [specs/index.md](specs/index.md) | Đặc tả kỹ thuật đã chốt của runemark |
+| [features/index.md](features/index.md) | Đặc tả tính năng và bề mặt người dùng |
+| [evals/index.md](evals/index.md) | Kết quả eval và kiểm chứng theo milestone |
+| [research/index.md](research/index.md) | Ghi chép research nền tảng cho thiết kế |
 | [../DESIGN.md](../DESIGN.md) | Bố cục, token, thành phần và luật giữ khớp thiết kế panel |
