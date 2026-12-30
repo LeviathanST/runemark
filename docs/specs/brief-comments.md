@@ -1,7 +1,7 @@
 ---
 serve-purpose: Luật comment hai chiều trên brief draft và ready, quyền human và agent, cảnh báo khi duyệt còn comment mở
 status: implemented
-updated-on: 2026-12-29
+updated-on: 2026-12-30
 related-docs:
   - docs/features/panel.md
   - docs/specs/store-schema.md
@@ -56,7 +56,7 @@ Bảng `brief_comments` thêm ở migration v7, bảng thứ mười của store
 
 ### UC-2: Agent đọc comment, tạo comment và trả lời qua MCP
 
-1. `brief_comment_list { briefId }` trả danh sách comment gốc của brief, mỗi comment kèm mảng `replies` và cờ `quoteStale`; trả cả comment mở và đã resolve.
+1. `brief_comment_list { briefId, status? }` trả danh sách comment gốc kèm mảng `replies` và cờ `quoteStale`. `status` nhận `unread` (mặc định), `read`, hoặc `all`; giá trị khác trả `comment_status_invalid`. Thread `unread` là thread chưa resolve và tin nhắn cuối trong thread (comment gốc hoặc reply cuối) có origin `human`; thread `read` là phần còn lại (tin cuối do agent hoặc đã resolve). `all` trả mọi thread.
 2. `brief_comment_create { briefId, field?, itemId?, quote?, body }` tạo comment gốc `origin=agent`; cùng luật target và body như human.
 3. `brief_comment_reply { commentId, body }` tạo reply `origin=agent` cho một comment gốc đang mở; reply vào comment đã resolve bị từ chối `comment_resolved`.
 4. Agent không có tool resolve. Gọi HTTP `POST /api/comments/:id/resolve` bằng agent token bị từ chối `human_only`.
@@ -73,7 +73,7 @@ Bảng `brief_comments` thêm ở migration v7, bảng thứ mười của store
 - Internal: `createBriefComment(db, briefId, input, actor)`, `replyBriefComment(db, commentId, body, actor)`, `resolveBriefComment(db, commentId, actor)` (human-only), `listBriefComments(db, briefId)` (kèm `replies`, `quoteStale`).
 - HTTP human: `POST /api/briefs/:id/comments` body `{ field?, itemId?, quote?, body }`; `POST /api/comments/:id/replies` body `{ body }`; `POST /api/comments/:id/resolve` body `{}`. Ba route chỉ nhận human token.
 - HTTP đọc: `GET /api/briefs/:id` thêm `comments`; `GET /api/state` thêm `openComments` cho mỗi brief.
-- MCP agent: thêm `brief_comment_list`, `brief_comment_create`, `brief_comment_reply`; tool list thành 14 tool; người gọi là agent token như các tool hiện có.
+- MCP agent: thêm `brief_comment_list`, `brief_comment_create`, `brief_comment_reply`; tool list thành 14 tool; người gọi là agent token như các tool hiện có. `brief_comment_list` có `status` enum `unread|read|all`, mặc định `unread`.
 - Lỗi: `comment_body_required`, `comment_not_found`, `comment_target_invalid`, `comment_resolved`, `brief_dropped`, `brief_done`, `human_only`; mọi lỗi có `code`, `kind=needs_user`, `message`.
 
 ## Acceptance criteria
@@ -84,6 +84,7 @@ Bảng `brief_comments` thêm ở migration v7, bảng thứ mười của store
 | `AC-2` | Human và agent tạo comment gốc, reply trên brief `draft` và `ready` thành công; brief `dropped` hoặc `done` từ chối tạo, reply, resolve với `brief_dropped` hoặc `brief_done`; body rỗng trả `comment_body_required`; resolve chỉ human, agent gọi HTTP resolve nhận `human_only` | `bun test test/state/brief-comments.test.ts` và `bun test test/server/api.test.ts` |
 | `AC-3` | Target sai bị từ chối `comment_target_invalid`: field ngoài enum, itemId không thuộc brief, thiếu hoặc có cả hai target ở comment gốc, reply của reply; reply vào comment đã resolve bị từ chối `comment_resolved`; `quoteStale` true khi quote không còn trong nội dung đích, false khi còn hoặc quote rỗng | `bun test test/state/brief-comments.test.ts` |
 | `AC-4` | MCP có đúng 14 tool gồm `brief_comment_list`, `brief_comment_create`, `brief_comment_reply`; agent token gọi được ba tool này; `brief_comment_list` trả comment gốc kèm `replies` và `quoteStale`; không có MCP tool resolve; skill lint xanh | `bun test test/state/brief-comments.test.ts`, `bun test test/skills/lint.test.ts` |
+| `AC-7` | `brief_comment_list` mặc định chỉ trả thread `unread`: chưa resolve và tin cuối do human. Agent reply thì thread thành `read`; human reply lại vào thread đó thì `unread` lại; human resolve thì thread không còn `unread`. `status=read` chỉ trả thread read, `status=all` trả tất cả; `status` sai trả `comment_status_invalid` | `bun test test/state/brief-comments.test.ts` |
 | `AC-5` | Server vẫn approve brief `draft` khi còn comment mở; panel hiện confirm cảnh báo khi bấm `Duyệt brief` còn comment mở, hủy thì không gọi approve | `bun test test/server/api.test.ts` và bước thủ công: tạo comment mở trên brief draft, bấm `Duyệt brief`, thấy confirm có số comment; bấm hủy, brief vẫn `draft` |
 | `AC-6` | Panel có nút `Nhận xét` tại từng field và card verify item để thêm, trả lời, đánh dấu xong tại chỗ; tab `Nhận xét` là inbox có lọc và nút `Mở tại vị trí`; card hàng đợi hiện badge số comment mở; quote lệch hiện `đoạn đã đổi` | Bước thủ công trên panel: bấm `Nhận xét` tại field task, thêm comment có quote, sửa text field làm quote mất, thấy `đoạn đã đổi`; mở tab `Nhận xét` lọc `Đang mở`, bấm `Mở tại vị trí` tới đúng field; thêm reply, resolve, badge giảm |
 

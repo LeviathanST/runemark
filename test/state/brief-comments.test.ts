@@ -166,7 +166,7 @@ describe("brief comments", () => {
     };
     expect(replied.parentId).toBe(created.id);
 
-    const listed = callTool(db, agent, "brief_comment_list", { briefId: brief.id }) as {
+    const listed = callTool(db, agent, "brief_comment_list", { briefId: brief.id, status: "all" }) as {
       id: string;
       replies: { id: string }[];
       quoteStale: boolean;
@@ -175,5 +175,51 @@ describe("brief comments", () => {
     expect(listed[0].id).toBe(created.id);
     expect(listed[0].replies.length).toBe(1);
     expect(listed[0].quoteStale).toBe(false);
+  });
+
+  it("AC-7 filters comment threads by unread, read and all", () => {
+    const { db, brief } = setup();
+    const list = (args: Record<string, unknown> = {}) =>
+      callTool(db, agent, "brief_comment_list", { briefId: brief.id, ...args }) as {
+        id: string;
+        replies: { id: string }[];
+      }[];
+
+    const first = createBriefComment(db, brief.id, { field: "task", body: "Human asks" }, human);
+    expect(list().map((thread) => thread.id)).toEqual([first.id]);
+    expect(list({ status: "read" })).toEqual([]);
+    expect(list({ status: "all" }).length).toBe(1);
+
+    replyBriefComment(db, first.id, "Agent answer", agent);
+    expect(list()).toEqual([]);
+    expect(list({ status: "read" }).map((thread) => thread.id)).toEqual([first.id]);
+    expect(list({ status: "read" })[0].replies.length).toBe(1);
+
+    replyBriefComment(db, first.id, "Human follow up", human);
+    expect(list().map((thread) => thread.id)).toEqual([first.id]);
+    expect(list({ status: "read" })).toEqual([]);
+
+    replyBriefComment(db, first.id, "Agent second answer", agent);
+    expect(list()).toEqual([]);
+
+    const second = createBriefComment(db, brief.id, { field: "why", body: "Resolve me" }, human);
+    expect(list().map((thread) => thread.id)).toEqual([second.id]);
+    resolveBriefComment(db, second.id, human);
+    expect(list()).toEqual([]);
+    expect(list({ status: "read" }).map((thread) => thread.id)).toEqual([first.id, second.id]);
+    expect(list({ status: "all" }).length).toBe(2);
+
+    const third = callTool(db, agent, "brief_comment_create", {
+      briefId: brief.id,
+      field: "context",
+      body: "Agent question",
+    }) as { id: string };
+    expect(list()).toEqual([]);
+    expect(list({ status: "read" }).map((thread) => thread.id)).toContain(third.id);
+    expect(list({ status: "all" }).length).toBe(3);
+
+    const error = expectStateError(() => list({ status: "bogus" }));
+    expect(error.code).toBe("comment_status_invalid");
+    expect(error.kind).toBe("needs_user");
   });
 });

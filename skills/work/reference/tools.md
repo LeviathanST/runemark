@@ -7,7 +7,7 @@
 | `brief_create` | Create a draft | `projectId`, `slug`, `task`, `why` |
 | `brief_update` | Edit a brief | `briefId`, `patch`, `reason` when a run is active |
 | `brief_submit` | Ask the human to review | `briefId` |
-| `brief_comment_list` | Read comments and replies of a brief | `briefId` |
+| `brief_comment_list` | Read comment threads of a brief | `briefId`, optional `status`: `unread` default, `read`, or `all` |
 | `brief_comment_create` | Add a comment on a draft or ready brief | `briefId`, `body`, one of `field` or `itemId` |
 | `brief_comment_reply` | Reply to an open comment thread | `commentId`, `body` |
 | `run_get` | Read a run and its sessions | `runId` |

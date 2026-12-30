@@ -36,6 +36,7 @@ import type {
   BriefComment,
   BriefCommentThread,
   CommentField,
+  CommentListStatus,
   GitInfo,
   Project,
   Run,
@@ -45,6 +46,7 @@ import type {
 } from "../types.ts";
 
 const COMMENT_FIELDS: CommentField[] = ["task", "why", "context", "out", "open"];
+const COMMENT_LIST_STATUSES: CommentListStatus[] = ["unread", "read", "all"];
 
 const HUMAN_ONLY = "human_only";
 const BRIEF_NOT_FOUND = "brief_not_found";
@@ -840,7 +842,18 @@ export function resolveBriefComment(db: Database, commentId: string, actor: Acto
   return resolveBriefCommentRow(db, comment.id, now());
 }
 
-export function listBriefComments(db: Database, briefId: string): BriefCommentThread[] {
+export function listBriefComments(
+  db: Database,
+  briefId: string,
+  status: CommentListStatus = "all",
+): BriefCommentThread[] {
+  if (!COMMENT_LIST_STATUSES.includes(status)) {
+    throw new StateError(
+      "comment_status_invalid",
+      "needs_user",
+      `status must be one of ${COMMENT_LIST_STATUSES.join(", ")}`,
+    );
+  }
   const brief = requireBrief(db, briefId);
   const rows = listCommentsByBrief(db, briefId);
   const threads = new Map<string, BriefCommentThread>();
@@ -860,5 +873,12 @@ export function listBriefComments(db: Database, briefId: string): BriefCommentTh
     const thread = threads.get(row.parentId);
     if (thread) thread.replies.push(row);
   }
-  return [...threads.values()];
+  const all = [...threads.values()];
+  if (status === "all") return all;
+  const unread = function (thread: BriefCommentThread): boolean {
+    if (thread.resolvedAt) return false;
+    const last = thread.replies.length ? thread.replies[thread.replies.length - 1] : thread;
+    return last.origin === "human";
+  };
+  return all.filter((thread) => (status === "unread" ? unread(thread) : !unread(thread)));
 }

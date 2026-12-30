@@ -93,10 +93,14 @@ const tools = [
   },
   {
     name: "brief_comment_list",
-    description: "List comments on a brief with replies and quoteStale flags.",
+    description:
+      "List comment threads on a brief with replies and quoteStale flags. Defaults to unread threads: unresolved and last message from the human.",
     inputSchema: {
       type: "object",
-      properties: { briefId: { type: "string" } },
+      properties: {
+        briefId: { type: "string" },
+        status: { type: "string", enum: ["unread", "read", "all"], default: "unread" },
+      },
       required: ["briefId"],
     },
   },
@@ -261,8 +265,10 @@ export function callTool(
       }
       return { status: "needs_user", message: "Ask the human to approve the brief in the CLI or panel." };
     }
-    case "brief_comment_list":
-      return listBriefComments(db, String(args.briefId));
+    case "brief_comment_list": {
+      const status = args.status === undefined ? "unread" : String(args.status);
+      return listBriefComments(db, String(args.briefId), status as never);
+    }
     case "brief_comment_create":
       return createBriefComment(
         db,

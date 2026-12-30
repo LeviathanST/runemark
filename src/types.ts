@@ -127,6 +127,8 @@ export type Machine = {
 
 export type CommentField = "task" | "why" | "context" | "out" | "open";
 
+export type CommentListStatus = "unread" | "read" | "all";
+
 export type BriefComment = {
   id: string;
   briefId: string;

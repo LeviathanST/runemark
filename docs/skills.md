@@ -1,7 +1,7 @@
 ---
 serve-purpose: Agent đọc gì, dùng tool nào, skill tổ chức ra sao
 status: implemented
-updated-on: 2026-12-29
+updated-on: 2026-12-30
 ---
 
 # Agent-facing skills, instructions và tool surface
@@ -96,7 +96,7 @@ Năm reference:
 | `brief_create` | Tạo seed hoặc draft | Chỉ tạo, không tự ready |
 | `brief_update` | Sửa brief | Đang có run active thì bắt buộc reason, server ghi `brief_changed` |
 | `brief_submit` | Xin duyệt gate | Chỉ draft mới submit được |
-| `brief_comment_list` | Đọc comment và reply của brief | Trả comment gốc kèm `replies` và `quoteStale`; gồm cả comment đã resolve |
+| `brief_comment_list` | Đọc comment và reply của brief | Mặc định chỉ trả thread `unread` (chưa resolve, tin cuối do human); `status` nhận `unread`, `read`, `all`; trả comment gốc kèm `replies` và `quoteStale` |
 | `brief_comment_create` | Tạo comment trên brief draft hoặc ready | Một đích là `field` hoặc `itemId`; brief dropped hoặc done bị từ chối |
 | `brief_comment_reply` | Trả lời comment gốc đang mở | Không reply comment đã resolve hay reply của reply; không resolve được |
 | `run_get` | Đọc trạng thái run | Kèm session, attempt, verify lúc wrap |

@@ -22,6 +22,7 @@ Comment errors:
 - `comment_body_required`: comment body is empty.
 - `comment_target_invalid`: target must be exactly one of a valid field or a verify item of the brief; replies attach to top-level comments only.
 - `comment_not_found`: comment id not found.
+- `comment_status_invalid`: `brief_comment_list` status must be `unread`, `read`, or `all`.
 - `comment_resolved`: reply to a resolved comment; do not reply, tell the human.
 - `brief_dropped`, `brief_done`: the brief is closed and cannot be commented.
 
