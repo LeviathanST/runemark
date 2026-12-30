@@ -10,7 +10,7 @@
 | [skills.md](skills.md) | Agent đọc gì, dùng tool nào, skill tổ chức ra sao |
 | [open-questions.md](open-questions.md) | Còn câu nào chưa quyết, và hệ quả nếu để lâu là gì |
 | [roadmap.md](roadmap.md) | Milestone nào trước, mốc nào là MVP, đóng mỗi mốc bằng bằng chứng gì |
-| [specs/index.md](specs/index.md) | Cụm spec: store schema, state machine, wrap contract, open selection và CLI usage |
+| [specs/index.md](specs/index.md) | Cụm spec: store schema, state machine, wrap contract, host adapter, open selection và CLI usage |
 | [features/index.md](features/index.md) | Cụm feature: đặc tả bề mặt và tính năng |
 | [evals/index.md](evals/index.md) | Cụm eval: kết quả eval các milestone |
 | [research/index.md](research/index.md) | Cụm research: ghi chép research về harness và awareness |
