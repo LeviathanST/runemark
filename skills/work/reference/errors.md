@@ -19,11 +19,13 @@ Common codes:
 
 Comment errors:
 
+- `comment_title_required`: a comment session needs a title.
 - `comment_body_required`: comment body is empty.
-- `comment_target_invalid`: target must be exactly one of a valid field or a verify item of the brief; replies attach to top-level comments only.
-- `comment_not_found`: comment id not found.
+- `comment_target_invalid`: session target must be exactly one of a valid field or a verify item of the brief.
+- `comment_mention_invalid`: a comment mention must target a comment in the same session; a session mention must target another session in the same brief.
 - `comment_status_invalid`: `brief_comment_list` status must be `unread`, `read`, or `all`.
-- `comment_resolved`: reply to a resolved comment; do not reply, tell the human.
+- `session_not_found`: comment session id not found.
+- `session_closed`: the session is closed; ask the human to reopen it.
 - `brief_dropped`, `brief_done`: the brief is closed and cannot be commented.
 
 After three rejected wraps, the run is stuck. The human resolves it.

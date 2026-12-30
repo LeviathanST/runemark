@@ -6,7 +6,7 @@ export const TOOL_NAMES = [
   "brief_submit",
   "brief_comment_list",
   "brief_comment_create",
-  "brief_comment_reply",
+  "brief_comment_add",
   "run_get",
   "run_list",
   "journal_add",

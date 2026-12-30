@@ -535,7 +535,7 @@ describe("http api", () => {
     }
   });
 
-  it("AC-2, AC-4 and AC-5 serve brief comments, keep approve open and reject agent resolve", async () => {
+  it("AC-2, AC-4, AC-5 and AC-7 serve comment sessions, events, mentions and keep approve open", async () => {
     const dir = mkdtempSync(join(tmpdir(), "runemark-api-comments-"));
     const dbPath = join(dir, "runemark.db");
     const tokenPath = join(dir, "human.token");
@@ -563,29 +563,45 @@ describe("http api", () => {
       });
       const briefId = created.brief.id;
 
-      const comment = await post(`/api/briefs/${briefId}/comments`, humanHeaders, {
+      const session = await post(`/api/briefs/${briefId}/comment-sessions`, humanHeaders, {
         field: "task",
+        title: "First topic",
         quote: "Comment",
         body: "Clarify this",
       });
-      expect(comment.ok).toBe(true);
-      expect(comment.comment.origin).toBe("human");
+      expect(session.ok).toBe(true);
+      expect(session.session.status).toBe("open");
+      expect(session.session.comments.length).toBe(1);
+      expect(session.session.events.map((event: any) => event.type)).toEqual(["created"]);
+      const sessionId = session.session.id;
 
       const state = (await (
         await fetch(`${started.url}/api/state`, { headers: humanHeaders })
       ).json()) as Record<string, any>;
-      expect(state.briefs.find((brief: any) => brief.id === briefId).openComments).toBe(1);
+      expect(state.briefs.find((brief: any) => brief.id === briefId).openSessions).toBe(1);
 
       const detail = (await (
         await fetch(`${started.url}/api/briefs/${briefId}`, { headers: humanHeaders })
       ).json()) as Record<string, any>;
-      expect(detail.comments.length).toBe(1);
-      expect(detail.comments[0].quoteStale).toBe(false);
-      expect(detail.comments[0].replies).toEqual([]);
+      expect(detail.commentSessions.length).toBe(1);
+      expect(detail.commentSessions[0].comments[0].quoteStale).toBe(false);
 
-      const reply = await post(`/api/comments/${comment.comment.id}/replies`, humanHeaders, { body: "Reply here" });
-      expect(reply.ok).toBe(true);
-      expect(reply.comment.parentId).toBe(comment.comment.id);
+      const secondParams = await post(`/api/briefs/${briefId}/comment-sessions`, humanHeaders, {
+        field: "why",
+        title: "Second topic",
+        body: "Another issue",
+      });
+      const secondId = secondParams.session.id;
+
+      const comment = await post(`/api/comment-sessions/${sessionId}/comments`, humanHeaders, {
+        body: "Reply here",
+        mentions: [{ kind: "comment", id: session.session.comments[0].id }, { kind: "session", id: secondId }],
+      });
+      expect(comment.ok).toBe(true);
+      expect(comment.comment.mentions).toEqual([
+        { kind: "comment", id: session.session.comments[0].id },
+        { kind: "session", id: secondId },
+      ]);
 
       const approved = await post(`/api/briefs/${briefId}/approve`, humanHeaders, {});
       expect(approved.ok).toBe(true);
@@ -595,26 +611,50 @@ describe("http api", () => {
       const agentHeaders = { authorization: `Bearer ${machine.token}`, "content-type": "application/json" };
       const agentList = await post("/api/tools/brief_comment_list", agentHeaders, { briefId });
       expect(agentList.ok).toBe(true);
-      expect(agentList.result.length).toBe(1);
-      expect(agentList.result[0].replies.length).toBe(1);
+      expect(agentList.result.length).toBe(2);
 
       const agentCreate = await post("/api/tools/brief_comment_create", agentHeaders, {
         briefId,
-        field: "why",
+        field: "context",
+        title: "Agent topic",
         body: "Agent note",
       });
       expect(agentCreate.ok).toBe(true);
-      expect(agentCreate.result.origin).toBe("agent");
+      expect(agentCreate.result.session.comments[0].origin).toBe("agent");
 
-      const agentResolve = await post(`/api/comments/${comment.comment.id}/resolve`, agentHeaders, {});
-      expect(agentResolve.ok).toBe(false);
-      expect(agentResolve.code).toBe("human_only");
+      const agentAdd = await post("/api/tools/brief_comment_add", agentHeaders, {
+        sessionId,
+        body: "Agent follow up",
+      });
+      expect(agentAdd.ok).toBe(true);
+      expect(agentAdd.result.origin).toBe("agent");
 
-      const resolved = await post(`/api/comments/${comment.comment.id}/resolve`, humanHeaders, {});
-      expect(resolved.ok).toBe(true);
-      expect(resolved.comment.resolvedAt).not.toBeNull();
+      const agentClose = await post(`/api/comment-sessions/${secondId}/close`, agentHeaders, {});
+      expect(agentClose.ok).toBe(false);
+      expect(agentClose.code).toBe("human_only");
 
-      const missing = await post(`/api/briefs/${briefId}/comments`, humanHeaders, { body: "no target" });
+      const closed = await post(`/api/comment-sessions/${secondId}/close`, humanHeaders, {});
+      expect(closed.ok).toBe(true);
+      expect(closed.session.status).toBe("closed");
+      expect(closed.session.events.map((event: any) => event.type)).toEqual(["created", "closed"]);
+
+      const closedAdd = await post(`/api/comment-sessions/${secondId}/comments`, humanHeaders, { body: "late" });
+      expect(closedAdd.ok).toBe(false);
+      expect(closedAdd.code).toBe("session_closed");
+
+      const reopened = await post(`/api/comment-sessions/${secondId}/reopen`, humanHeaders, {});
+      expect(reopened.ok).toBe(true);
+      expect(reopened.session.status).toBe("open");
+      expect(reopened.session.events.map((event: any) => event.type)).toEqual([
+        "created",
+        "closed",
+        "reopened",
+      ]);
+
+      const missing = await post(`/api/briefs/${briefId}/comment-sessions`, humanHeaders, {
+        title: "no target",
+        body: "no target",
+      });
       expect(missing.ok).toBe(false);
       expect(missing.code).toBe("comment_target_invalid");
     } finally {

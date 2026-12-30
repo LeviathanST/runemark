@@ -129,20 +129,49 @@ export type CommentField = "task" | "why" | "context" | "out" | "open";
 
 export type CommentListStatus = "unread" | "read" | "all";
 
+export type CommentSessionStatus = "open" | "closed";
+
+export type CommentMentionKind = "comment" | "session";
+
+export type CommentMention = {
+  kind: CommentMentionKind;
+  id: string;
+};
+
 export type BriefComment = {
   id: string;
-  briefId: string;
-  parentId: string | null;
-  field: CommentField | null;
-  verifyItemId: string | null;
+  sessionId: string;
   quote: string;
   body: string;
   origin: ActorKind;
-  resolvedAt: string | null;
+  createdAt: string;
+  mentions: CommentMention[];
+  quoteStale: boolean;
+};
+
+export type CommentSession = {
+  id: string;
+  briefId: string;
+  field: CommentField | null;
+  verifyItemId: string | null;
+  title: string;
+  status: CommentSessionStatus;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CommentSessionEventType = "created" | "closed" | "reopened";
+
+export type CommentSessionEvent = {
+  id: string;
+  sessionId: string;
+  type: CommentSessionEventType;
+  origin: ActorKind;
+  detail: string;
   createdAt: string;
 };
 
-export type BriefCommentThread = BriefComment & {
-  replies: BriefComment[];
-  quoteStale: boolean;
+export type CommentSessionView = CommentSession & {
+  comments: BriefComment[];
+  events: CommentSessionEvent[];
 };

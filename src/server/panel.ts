@@ -27,6 +27,7 @@ ${PANEL_CSS}
   const FONT_KEY = "rm-font-size-v2";
   const TOKEN_ERROR = "Token sai hoặc trống. Hãy kiểm tra ~/.local/share/runemark/human.token.";
   const FONT_SIZES = ["sm", "md", "lg", "xl"];
+  const CLAMP_CHARS = 240;
   const RAIL_KEY = "rm-rail-w";
   const SIDE_KEY = "rm-side-w";
   const RAIL_MIN = 160;
@@ -112,13 +113,15 @@ ${PANEL_CSS}
     paneReset: false,
     infoWidgetOpen: false,
     innerTab: "context",
-    activeCommentTarget: null,
-    commentFilter: "all",
     fontSize: "md",
     fontMenuOpen: false,
     pendingWidgetTop: false,
     railWidth: 236,
-    sideWidth: 304
+    sideWidth: 304,
+    reader: null,
+    transition: null,
+    discussion: null,
+    discussionFilter: "all"
   };
   if (state.token) {
     try { localStorage.setItem(STORAGE_KEY, state.token); } catch (err) {}
@@ -196,12 +199,6 @@ ${PANEL_CSS}
   function journalOf() {
     return state.detail ? (state.detail.journal || []) : [];
   }
-  function commentsOf() {
-    return state.detail ? (state.detail.comments || []) : [];
-  }
-  function openCommentCount() {
-    return commentsOf().filter(function (c) { return !c.resolvedAt; }).length;
-  }
   function activeRunOf() {
     return runsOf().find(function (r) { return !r.wrappedAt; }) || null;
   }
@@ -266,13 +263,12 @@ ${PANEL_CSS}
   }
   function resetView() {
     state.form = null;
+    state.transition = null;
     state.addOpen = false;
     state.briefEditOpen = false;
     state.declareEmpty = false;
     state.wrapIssues = null;
     state.journalFilter = { brief: "all", run: "all" };
-    state.activeCommentTarget = null;
-    state.commentFilter = "all";
   }
 
   async function loadQueue() {
@@ -286,12 +282,13 @@ ${PANEL_CSS}
     state.subtab = "verify";
     state.infoWidgetOpen = false;
     state.fontMenuOpen = false;
+    state.discussion = null;
     resetView();
     render({ resetScroll: true });
   }
   async function openBrief(id, subtab) {
     state.error = null;
-    const keepCommentTarget = state.detail && state.detail.brief.id === id ? state.activeCommentTarget : null;
+    const keepDiscussion = state.detail && state.detail.brief.id === id ? state.discussion : null;
     const results = await Promise.all([
       api("/api/briefs/" + encodeURIComponent(id)),
       api("/api/projects")
@@ -303,13 +300,14 @@ ${PANEL_CSS}
     state.subtab = ["verify", "runs", "journal", "comments", "info"].indexOf(subtab) >= 0 ? subtab : "verify";
     state.fontMenuOpen = false;
     resetView();
-    state.activeCommentTarget = keepCommentTarget;
+    state.discussion = keepDiscussion;
     state.paneReset = true;
     render();
   }
   async function openRun(id, subtab) {
     state.error = null;
     const data = await api("/api/runs/" + encodeURIComponent(id));
+    const keepDiscussion = state.detail && state.detail.brief.id === data.run.briefId ? state.discussion : null;
     const results = await Promise.all([
       api("/api/briefs/" + encodeURIComponent(data.run.briefId)),
       api("/api/projects")
@@ -321,6 +319,7 @@ ${PANEL_CSS}
     state.subtab = ["verify", "journal", "meta"].indexOf(subtab) >= 0 ? subtab : "verify";
     state.fontMenuOpen = false;
     resetView();
+    state.discussion = keepDiscussion;
     state.paneReset = true;
     render();
   }
@@ -372,6 +371,74 @@ ${PANEL_CSS}
     if (items) return items + " mục";
     const blocks = (html.match(/<(p|h[1-6]|pre|blockquote|table)[\\s>]/g) || []).length;
     return blocks ? blocks + " đoạn" : "1 đoạn";
+  }
+  function mdBlockHtml(raw, label, extraClass) {
+    const text = String(raw || "");
+    if (!text.trim()) return "";
+    const long = text.length > CLAMP_CHARS;
+    const cls = "md-body" + (extraClass ? " " + extraClass : "") + (long ? " md-clamp" : "");
+    let html = '<div class="' + cls + '">' + renderMarkdown(text) + '</div>';
+    if (long) {
+      html += '<button class="read-more" type="button" data-act="read-more" data-reader-label="' + esc(label) + '" data-reader-raw="' + esc(text) + '" title="Mở nội dung đầy đủ" aria-label="Mở nội dung đầy đủ: ' + esc(label) + '">Xem thêm...</button>';
+    }
+    return html;
+  }
+  function readerModalHtml() {
+    const r = state.reader;
+    if (!r) return "";
+    let body;
+    if (r.code) {
+      const lines = String(r.raw || "").split("\\n");
+      const start = r.line || 1;
+      const numbered = lines.map(function (line, index) {
+        return String(start + index).padStart(4, " ") + "  " + line;
+      }).join("\\n");
+      body = '<div class="reader-body"><pre class="reader-code">' + esc(numbered) + '</pre></div>';
+    } else {
+      body = '<div class="reader-body md-body">' + renderMarkdown(r.raw) + '</div>';
+    }
+    return '<div class="reader-scrim" data-act="reader-close" aria-hidden="true"></div>' +
+      '<section class="reader-modal" role="dialog" aria-modal="true" aria-label="' + esc(r.label) + '">' +
+        '<div class="reader-head"><span class="reader-heading"><span class="reader-label">' + esc(r.label) + '</span>' +
+          (r.meta ? '<span class="reader-meta">' + esc(r.meta) + '</span>' : "") + '</span>' +
+          '<button class="btn ghost sm" type="button" data-act="reader-close" title="Đóng" aria-label="Đóng">' + icon("close") + '<span class="btn-text">Đóng</span></button></div>' +
+        body +
+      '</section>';
+  }
+  async function openRef(entryId, ref) {
+    state.error = null;
+    try {
+      const data = await api("/api/journal/" + encodeURIComponent(entryId) + "/ref?ref=" + encodeURIComponent(ref));
+      if (data.kind === "line") {
+        state.reader = {
+          label: ref,
+          meta: "",
+          raw: data.content || "",
+          code: true,
+          line: data.line || null
+        };
+      } else if (data.kind === "file") {
+        if (data.missing || data.content == null) {
+          state.reader = { label: ref, meta: "nội dung hiện tại", raw: "Không tìm thấy file ở đường dẫn của run.", code: false, line: null };
+        } else {
+          state.reader = {
+            label: ref,
+            meta: "nội dung hiện tại" + (data.truncated ? " (đã cắt bớt)" : ""),
+            raw: data.content,
+            code: true,
+            line: 1
+          };
+        }
+      } else {
+        state.reader = { label: ref, meta: "", raw: "Ref này không trỏ tới file hay dòng cụ thể.", code: false, line: null };
+      }
+      state.fontMenuOpen = false;
+      render();
+    } catch (error) {
+      if (error && error.status === 401) { handleError(error); return; }
+      state.reader = { label: ref, raw: "Không đọc được ref: " + errorMessage(error), code: false, line: null };
+      render();
+    }
   }
 
   // ---------- Khung: topbar, hàng đợi, màn token ----------
@@ -429,7 +496,7 @@ ${PANEL_CSS}
 
   function queueCardHtml(brief) {
     return '<button class="queue-card" type="button" data-act="open-brief" data-id="' + esc(brief.id) + '">' +
-      '<span class="queue-card-head"><span class="queue-card-project">' + esc(projectName(brief.projectId)) + '</span>' + statusBadge(brief.status) + (brief.openComments ? '<span class="badge">' + esc(brief.openComments) + ' nhận xét mở</span>' : '') + '</span>' +
+      '<span class="queue-card-head"><span class="queue-card-project">' + esc(projectName(brief.projectId)) + '</span>' + statusBadge(brief.status) + (brief.openSessions ? '<span class="badge">' + esc(brief.openSessions) + ' phiên mở</span>' : '') + '</span>' +
       '<span class="queue-card-title">' + esc(brief.task) + '</span>' +
       '<span class="queue-card-why">' + esc(brief.why) + '</span>' +
       '<span class="queue-card-foot"><span class="slug">' + esc(brief.slug) + '</span><span class="time">Cập nhật ' + esc(fmtShort(brief.updatedAt)) + '</span><span class="queue-card-cta">Mở brief ' + icon("arrowRight") + '</span></span>' +
@@ -533,13 +600,11 @@ ${PANEL_CSS}
   }
 
   function kiwSectionHtml(sec, brief) {
-    const targetKey = "field:" + sec.key;
     return '<section class="kiw-section" data-section="' + sec.key + '">' +
       '<div class="kiw-sec-head"><span class="kiw-sec-icon">' + icon(sec.icon) + '</span>' +
         '<span class="kiw-sec-name"><span class="kiw-sec-title">' + sec.label + '</span><span class="kiw-sec-sub">' + sec.sub + '</span></span>' +
-        '<span class="kiw-sec-count">' + sectionCount(sec.text) + '</span>' + commentTriggerHtml(targetKey) + '</div>' +
+        '<span class="kiw-sec-count">' + sectionCount(sec.text) + '</span>' + discussionTriggerHtml(brief, "field:" + sec.key) + '</div>' +
       '<div class="kiw-sec-body md-body">' + renderMarkdown(sec.text) + '</div>' +
-      commentThreadHtml(brief, targetKey) +
     '</section>';
   }
 
@@ -559,11 +624,9 @@ ${PANEL_CSS}
     '</div>';
     const main = '<div class="kiw-main">' + meta +
       '<h2 class="kiw-title">' + esc(brief.task) + '</h2>' +
-      '<div class="verify-actions">' + commentTriggerHtml("field:task") + '</div>' +
-      commentThreadHtml(brief, "field:task") +
+      '<div class="verify-actions">' + discussionTriggerHtml(brief, "field:task") + '</div>' +
       '<div class="kiw-why md-body">' + renderMarkdown(brief.why) + '</div>' +
-      '<div class="verify-actions">' + commentTriggerHtml("field:why") + '</div>' +
-      commentThreadHtml(brief, "field:why") +
+      '<div class="verify-actions">' + discussionTriggerHtml(brief, "field:why") + '</div>' +
     '</div>';
     const tabs = '<div class="kiw-tabs" role="tablist" aria-label="Các phần của brief">' + sections.map(function (s) {
       return '<button class="kiw-tab ' + (s.key === active ? "is-active" : "") + '" type="button" role="tab" aria-selected="' + (s.key === active) + '" data-act="set-inner-tab" data-tab="' + s.key + '">' +
@@ -669,7 +732,7 @@ ${PANEL_CSS}
     const needsEvidence = selected === "đạt" || selected === "chưa-đạt";
     const needsReason = selected === "chưa-đạt" || selected === "chưa-kiểm";
     return '<form class="inline-form" data-form="result" data-id="' + esc(item.id) + '" novalidate>' +
-      '<div class="inline-form-head"><span class="inline-form-title">Kết quả ' + esc(item.code) + '</span><span class="section-hint">' + esc(item.state) + ' → chọn trạng thái cuối rồi lưu</span></div>' +
+      '<div class="inline-form-head"><span class="inline-form-title">Sửa kết quả ' + esc(item.code) + '</span><span class="section-hint">Đang là ' + esc(item.state) + '</span></div>' +
       '<div class="inline-form-grid">' +
         '<label class="field"><span class="field-label">Trạng thái</span><select class="input" name="to" data-result-to>' +
           '<option value=""' + (selected === "" ? " selected" : "") + '>Chọn trạng thái</option>' +
@@ -682,8 +745,32 @@ ${PANEL_CSS}
       '</div>' +
       '<p class="form-hint">Đạt cần evidence, không bắt buộc reason; Chưa đạt cần evidence và reason; Chưa kiểm cần reason.</p>' +
       '<p class="form-error" data-form-error role="alert"></p>' +
-      '<div class="form-actions"><button class="btn primary sm" type="button" data-act="form-submit" title="Lưu kết quả" aria-label="Lưu kết quả">' + icon("check") + '<span class="btn-text">Lưu kết quả</span></button></div>' +
+      '<div class="form-actions"><button class="btn primary sm" type="button" data-act="form-submit" title="Lưu kết quả" aria-label="Lưu kết quả">' + icon("check") + '<span class="btn-text">Lưu kết quả</span></button><button class="btn ghost sm" type="button" data-act="form-cancel" title="Hủy" aria-label="Hủy">' + icon("close") + '<span class="btn-text">Hủy</span></button></div>' +
     '</form>';
+  }
+  function transitionModalHtml() {
+    const t = state.transition;
+    if (!t) return "";
+    const item = findVerifyItem(t.itemId);
+    if (!item) return "";
+    const needsEvidence = t.to === "đạt" || t.to === "chưa-đạt";
+    const needsReason = t.to === "chưa-đạt" || t.to === "chưa-kiểm";
+    const label = "Chuyển " + item.code + " sang " + t.to;
+    return '<div class="reader-scrim" data-act="transition-close" aria-hidden="true"></div>' +
+      '<section class="reader-modal" role="dialog" aria-modal="true" aria-label="' + esc(label) + '">' +
+        '<div class="reader-head"><span class="reader-label">' + esc(item.code) + ' → ' + esc(t.to) + '</span>' +
+          '<button class="btn ghost sm" type="button" data-act="transition-close" title="Đóng" aria-label="Đóng">' + icon("close") + '<span class="btn-text">Đóng</span></button></div>' +
+        '<div class="reader-body">' +
+          '<form class="inline-form" data-form="transition" data-id="' + esc(item.id) + '" novalidate>' +
+            '<input type="hidden" name="to" value="' + esc(t.to) + '">' +
+            (needsEvidence ? '<label class="field"><span class="field-label">Bằng chứng (bắt buộc)</span><input class="input" name="evidence" autocomplete="off" value="' + esc(item.evidence || "") + '" placeholder="Lệnh chạy hoặc kết quả kiểm"></label>' : "") +
+            (needsReason ? '<label class="field"><span class="field-label">Lý do (bắt buộc)</span><input class="input" name="reason" autocomplete="off" value="' + esc(item.reason || "") + '" placeholder="Vì sao đổi kết quả này?"></label>' : "") +
+            '<p class="form-hint">Đây là chuyển trạng thái của ' + esc(item.code) + ': ' + esc(item.state) + ' → ' + esc(t.to) + '.</p>' +
+            '<p class="form-error" data-form-error role="alert"></p>' +
+            '<div class="form-actions"><button class="btn primary sm" type="button" data-act="form-submit" title="Lưu kết quả" aria-label="Lưu kết quả">' + icon("check") + '<span class="btn-text">Lưu kết quả</span></button><button class="btn ghost sm" type="button" data-act="transition-close" title="Hủy" aria-label="Hủy">' + icon("close") + '<span class="btn-text">Hủy</span></button></div>' +
+          '</form>' +
+        '</div>' +
+      '</section>';
   }
   function syncResultFields(form) {
     const select = form.querySelector("[data-result-to]");
@@ -758,6 +845,7 @@ ${PANEL_CSS}
     const locked = !!item.lockedAt && item.group === "agent";
     const form = state.form && state.form.itemId === item.id ? state.form : null;
     if (form) {
+      if (form.kind === "result") return resultFormHtml(item);
       if (form.kind === "definition") return definitionFormHtml(item);
       if (form.kind === "delete") return deleteFormHtml(item);
       if (form.kind === "unlock") return unlockFormHtml(item);
@@ -767,11 +855,19 @@ ${PANEL_CSS}
       actions += '<span class="action-label">Mục đang khóa</span>' +
         '<button class="btn sm" type="button" data-act="unlock-open" data-id="' + esc(item.id) + '" title="Mở khóa cho agent thử lại" aria-label="Mở khóa">' + icon("unlock") + '<span class="btn-text">Mở khóa</span></button>';
     }
+    if (opts.canEditResult) {
+      const decided = HUMAN_RESULT_STATES.indexOf(item.state) >= 0;
+      actions += '<span class="action-label">Chuyển</span>' +
+        '<button class="btn primary sm" type="button" data-act="transition-open" data-id="' + esc(item.id) + '" data-to="đạt" title="Chuyển sang Đạt" aria-label="Chuyển sang Đạt">' + icon("check") + '<span class="btn-text">Đạt</span></button>' +
+        '<button class="btn ghost sm" type="button" data-act="transition-open" data-id="' + esc(item.id) + '" data-to="chưa-đạt" title="Chuyển sang Chưa đạt" aria-label="Chuyển sang Chưa đạt">' + icon("alert") + '<span class="btn-text">Chưa đạt</span></button>' +
+        '<button class="btn ghost sm" type="button" data-act="transition-open" data-id="' + esc(item.id) + '" data-to="chưa-kiểm" title="Chuyển sang Chưa kiểm" aria-label="Chuyển sang Chưa kiểm">' + icon("clock") + '<span class="btn-text">Chưa kiểm</span></button>';
+      if (decided) {
+        actions += '<button class="btn ghost sm" type="button" data-act="result-edit-open" data-id="' + esc(item.id) + '" title="Sửa kết quả" aria-label="Sửa kết quả">' + icon("edit") + '<span class="btn-text">Sửa</span></button>';
+      }
+    }
     actions += '<button class="btn ghost sm" type="button" data-act="definition-open" data-id="' + esc(item.id) + '" title="Sửa định nghĩa" aria-label="Sửa định nghĩa">' + icon("sliders") + '<span class="btn-text">Sửa định nghĩa</span></button>' +
       '<button class="btn ghost sm" type="button" data-act="delete-open" data-id="' + esc(item.id) + '" title="Xóa" aria-label="Xóa">' + icon("trash") + '<span class="btn-text">Xóa</span></button>';
-    const result = opts.canEditResult ? resultFormHtml(item) : "";
-    const actionsHtml = '<div class="verify-actions">' + actions + '</div>';
-    return result && item.group === "human" ? result + actionsHtml : actionsHtml + result;
+    return '<div class="verify-actions">' + actions + '</div>';
   }
   function verifyCardHtml(brief, item, opts) {
     const locked = !!item.lockedAt && item.group === "agent";
@@ -787,16 +883,14 @@ ${PANEL_CSS}
         '</div>' +
         '<div class="verify-badges">' + badges.join("") + '</div>' +
       '</div>' +
-      '<p class="verify-text">' + esc(item.text) + '</p>';
+      mdBlockHtml(item.text, "Tiêu chí " + item.code, "verify-text");
     const detail = [];
-    if (item.reason) detail.push('<div class="verify-detail-row"><span class="verify-detail-label">Lý do</span><span class="verify-reason">' + esc(item.reason) + '</span></div>');
-    if (item.evidence) detail.push('<div class="verify-detail-row"><span class="verify-detail-label">Bằng chứng</span><code class="verify-evidence">' + esc(item.evidence) + '</code></div>');
+    if (item.reason) detail.push('<div class="verify-detail-row md-stack"><span class="verify-detail-label">Lý do</span>' + mdBlockHtml(item.reason, "Lý do " + item.code) + '</div>');
+    if (item.evidence) detail.push('<div class="verify-detail-row md-stack"><span class="verify-detail-label">Bằng chứng</span>' + mdBlockHtml(item.evidence, "Bằng chứng " + item.code) + '</div>');
     if (locked) detail.push('<div class="verify-detail-row"><span class="verify-detail-label">Khóa lúc</span><span class="verify-reason">' + esc(fmtShort(item.lockedAt)) + '. Agent bị chặn; human vẫn sửa được, lần sửa tự gỡ khóa.</span></div>');
     if (detail.length) html += '<div class="verify-detail">' + detail.join("") + '</div>';
     html += verifyActionsHtml(brief, item, opts);
-    const commentTarget = "item:" + item.id;
-    html += '<div class="verify-actions">' + commentTriggerHtml(commentTarget) + '</div>';
-    html += commentThreadHtml(brief, commentTarget);
+    html += '<div class="verify-actions">' + discussionTriggerHtml(brief, "item:" + item.id) + '</div>';
     html += '</article>';
     return html;
   }
@@ -896,20 +990,17 @@ ${PANEL_CSS}
     const category = journalCategory(j.type);
     const view = journalView(j);
     const fields = [];
-    if (view.rejected) fields.push('<div class="journal-field"><dt>Đã loại</dt><dd>' + esc(view.rejected) + '</dd></div>');
-    if (view.evidence) {
-      const evHtml = view.evidence.indexOf("\\n") >= 0
-        ? view.evidence.split("\\n").map(function (line) { return '<div>' + esc(line) + '</div>'; }).join("")
-        : esc(view.evidence);
-      fields.push('<div class="journal-field"><dt>Bằng chứng</dt><dd>' + evHtml + '</dd></div>');
-    }
-    const refs = view.refs.length || view.stale.length
-      ? '<div class="journal-refs"><span class="ref-label">Refs</span>' + view.refs.map(function (r) { return '<span class="ref-chip">' + esc(r) + '</span>'; }).join("") + view.stale.map(function (s) { return '<span class="stale-chip">' + esc(s.ref) + ' (' + esc(s.status) + ')</span>'; }).join("") + '</div>'
+    if (view.rejected) fields.push('<div class="journal-field"><dt>Đã loại</dt><dd>' + mdBlockHtml(view.rejected, "Đã loại") + '</dd></div>');
+    if (view.evidence) fields.push('<div class="journal-field"><dt>Bằng chứng</dt><dd>' + mdBlockHtml(view.evidence, "Bằng chứng") + '</dd></div>');
+    const refs = view.refs.length
+      ? '<div class="journal-refs"><span class="ref-label">Refs</span>' + view.refs.map(function (r) {
+          return '<button class="ref-chip ref-link" type="button" data-act="ref-open" data-id="' + esc(j.id) + '" data-ref="' + esc(r) + '" title="Xem ref ' + esc(r) + '">' + esc(r) + '</button>';
+        }).join("") + '</div>'
       : "";
     return '<article class="journal-card type-' + category + '">' +
       '<div class="journal-top"><span class="type-chip">' + esc(j.type) + '</span><span class="origin-chip origin-' + esc(j.origin) + '">' + esc(j.origin) + '</span><time class="journal-time" datetime="' + esc(j.createdAt) + '">' + esc(fmtShort(j.createdAt)) + '</time></div>' +
-      '<h3 class="journal-title">' + esc(view.title) + '</h3>' +
-      (view.why ? '<p class="journal-why">' + esc(view.why) + '</p>' : "") +
+      mdBlockHtml(view.title, "Quyết định", "journal-title") +
+      (view.why ? mdBlockHtml(view.why, "Why", "journal-why") : "") +
       (fields.length ? '<dl class="journal-fields">' + fields.join("") + '</dl>' : "") +
       refs +
     '</article>';
@@ -1000,132 +1091,221 @@ ${PANEL_CSS}
     }).join("") + '</nav>';
   }
 
-  // ---------- Nhận xét ----------
-  function commentTargetKey(comment) {
-    return comment.field ? "field:" + comment.field : "item:" + comment.verifyItemId;
+  // ---------- Bàn luận ----------
+  function commentSessionsOf() {
+    return state.detail && state.detail.commentSessions ? state.detail.commentSessions : [];
   }
-  function commentTargetLabel(comment) {
-    if (comment.field) return "Trường " + comment.field;
-    if (comment.verifyItemId) return "Mục " + (findItemCode(comment.verifyItemId) || comment.verifyItemId);
+  function openSessionCount() {
+    return commentSessionsOf().filter(function (session) { return session.status === "open"; }).length;
+  }
+  function sessionTargetKey(session) {
+    return session.field ? "field:" + session.field : "item:" + session.verifyItemId;
+  }
+  function sessionTargetLabel(session) {
+    if (session.field) return "Trường " + session.field;
+    if (session.verifyItemId) return "Mục " + (findItemCode(session.verifyItemId) || session.verifyItemId);
     return "Chung";
   }
-  function commentsForTarget(targetKey) {
-    return commentsOf().filter(function (comment) { return commentTargetKey(comment) === targetKey; });
+  function targetKeyLabel(targetKey) {
+    if (targetKey.indexOf("field:") === 0) return "Trường " + targetKey.slice(6);
+    return "Mục " + (findItemCode(targetKey.slice(5)) || targetKey.slice(5));
   }
-  function openTargetCommentCount(targetKey) {
-    return commentsForTarget(targetKey).filter(function (comment) { return !comment.resolvedAt; }).length;
+  function findCommentSession(id) {
+    return commentSessionsOf().find(function (session) { return session.id === id; }) || null;
   }
-  function commentTriggerHtml(targetKey, label) {
-    const threads = commentsForTarget(targetKey);
-    const open = threads.filter(function (comment) { return !comment.resolvedAt; }).length;
-    const active = state.activeCommentTarget === targetKey;
-    const suffix = threads.length ? " (" + (open || threads.length) + (open ? " mở" : "") + ")" : "";
-    return '<button class="btn ghost sm' + (active ? " is-active" : "") + '" type="button" data-act="comment-thread-toggle" data-target="' + esc(targetKey) + '" title="Nhận xét" aria-label="Nhận xét">' + icon("edit") + '<span class="btn-text">' + esc(label || "Nhận xét") + suffix + '</span></button>';
+  function sessionsForTarget(targetKey) {
+    return commentSessionsOf().filter(function (session) { return sessionTargetKey(session) === targetKey; });
   }
-  function commentComposerHtml(targetKey) {
-    return '<form class="inline-form" data-form="comment-add" data-target="' + esc(targetKey) + '" novalidate>' +
-      '<div class="inline-form-head"><span class="inline-form-title">Thêm nhận xét</span><span class="section-hint">Gắn vào ' + esc(targetKey.indexOf("field:") === 0 ? "trường " + targetKey.slice(6) : "mục verify") + '</span></div>' +
+  function discussionTriggerHtml(brief, targetKey) {
+    const canStart = brief.status !== "dropped" && brief.status !== "done";
+    const sessions = sessionsForTarget(targetKey);
+    let html = "";
+    if (canStart) {
+      html += '<button class="btn ghost sm" type="button" data-act="discussion-create-open" data-target="' + esc(targetKey) + '" title="Tạo bàn luận" aria-label="Tạo bàn luận">' + icon("edit") + '<span class="btn-text">Tạo bàn luận</span></button>';
+    }
+    if (sessions.length) {
+      html += '<button class="btn ghost sm" type="button" data-act="discussion-list-open" data-target="' + esc(targetKey) + '" title="Bàn luận" aria-label="Bàn luận">' + icon("help") + '<span class="btn-text">Bàn luận (' + sessions.length + ')</span></button>';
+    }
+    return html;
+  }
+  function mentionSessionsSelectHtml(currentSessionId) {
+    const others = commentSessionsOf().filter(function (session) { return session.id !== currentSessionId; });
+    if (!others.length) return "";
+    return '<label class="field span-2"><span class="field-label">Tham chiếu phiên khác (tùy chọn)</span><select class="input" name="mentionSessions" multiple size="3">' +
+      others.map(function (session) {
+        return '<option value="' + esc(session.id) + '">' + esc(session.title) + ' · ' + esc(sessionTargetLabel(session)) + ' (' + esc(session.status) + ')</option>';
+      }).join("") +
+    '</select></label>';
+  }
+  function mentionChipsHtml(session, comment) {
+    const mentions = comment.mentions || [];
+    if (!mentions.length) return "";
+    return '<div class="journal-refs"><span class="ref-label">Mention</span>' + mentions.map(function (mention) {
+      if (mention.kind === "comment") {
+        const target = (session.comments || []).find(function (item) { return item.id === mention.id; });
+        const snippet = target ? target.body.slice(0, 48) : mention.id;
+        return '<button class="ref-chip ref-link" type="button" data-act="discussion-goto-comment" data-id="' + esc(mention.id) + '" title="Tới comment">↩ ' + esc(snippet) + '</button>';
+      }
+      const targetSession = findCommentSession(mention.id);
+      const label = targetSession ? targetSession.title : mention.id;
+      return '<button class="ref-chip ref-link" type="button" data-act="discussion-open-session" data-id="' + esc(mention.id) + '" title="Mở phiên được nhắc">→ Phiên: ' + esc(label) + '</button>';
+    }).join("") + '</div>';
+  }
+  function discussionEventHtml(event) {
+    const text = event.type === "created" ? "đã tạo phiên" : event.type === "closed" ? "đã đóng phiên" : "đã mở lại phiên";
+    return '<div class="verify-detail-row"><span class="verify-detail-label">' + esc(event.origin) + ' · ' + esc(fmtShort(event.createdAt)) + '</span><span class="verify-reason">' + esc(text) + '</span></div>';
+  }
+  function discussionCommentHtml(session, comment, canComment) {
+    const quoteRow = comment.quote
+      ? '<div class="verify-detail-row"><span class="verify-detail-label">Quote</span><span class="verify-reason">' + esc(comment.quote) + '</span>' + (comment.quoteStale ? ' <span class="badge">đoạn đã đổi</span>' : '') + '</div>'
+      : "";
+    return '<article class="verify-card" data-comment-id="' + esc(comment.id) + '">' +
+      '<div class="verify-head"><div class="verify-code-wrap"><span class="group-tag ' + esc(comment.origin) + '">' + esc(comment.origin) + '</span><span class="verify-meta"><span class="dot-sep"></span><span>' + esc(fmtShort(comment.createdAt)) + '</span></span></div>' +
+        (canComment ? '<div class="verify-badges"><button class="btn ghost sm" type="button" data-act="discussion-reply-to" data-id="' + esc(comment.id) + '" title="Trả lời comment" aria-label="Trả lời comment">' + icon("edit") + '<span class="btn-text">Trả lời</span></button></div>' : "") +
+      '</div>' +
+      quoteRow +
+      '<div class="md-body verify-text">' + renderMarkdown(comment.body) + '</div>' +
+      mentionChipsHtml(session, comment) +
+    '</article>';
+  }
+  function discussionTimelineHtml(session, canComment) {
+    const items = [];
+    (session.events || []).forEach(function (event, index) {
+      items.push({ at: event.createdAt || "", order: 0, index: index, html: discussionEventHtml(event) });
+    });
+    (session.comments || []).forEach(function (comment, index) {
+      items.push({ at: comment.createdAt || "", order: 1, index: index, html: discussionCommentHtml(session, comment, canComment) });
+    });
+    items.sort(function (a, b) {
+      if (a.at < b.at) return -1;
+      if (a.at > b.at) return 1;
+      return a.order - b.order || a.index - b.index;
+    });
+    return items.map(function (item) { return item.html; }).join("");
+  }
+  function discussionComposerHtml(session) {
+    const replyTo = state.discussion ? state.discussion.replyTo : null;
+    const replyTarget = replyTo ? (session.comments || []).find(function (comment) { return comment.id === replyTo; }) : null;
+    const replyChip = replyTo
+      ? '<div class="journal-refs"><span class="section-hint">Trả lời comment:</span><span class="ref-chip">' + esc(replyTarget ? replyTarget.body.slice(0, 60) : replyTo) + '</span><button class="btn ghost sm" type="button" data-act="discussion-reply-clear" title="Bỏ trả lời" aria-label="Bỏ trả lời">' + icon("close") + '<span class="btn-text">Bỏ</span></button></div>'
+      : "";
+    return '<form class="inline-form" data-form="discussion-comment" data-id="' + esc(session.id) + '" novalidate>' +
+      '<div class="inline-form-head"><span class="inline-form-title">Thêm bình luận</span></div>' +
+      replyChip +
       '<div class="inline-form-grid">' +
         '<label class="field span-2"><span class="field-label">Quote (tùy chọn)</span><input class="input" name="quote" autocomplete="off" placeholder="Đoạn text được chọn"></label>' +
         '<label class="field span-2"><span class="field-label">Nội dung</span><textarea class="input" name="body" rows="2"></textarea></label>' +
+        mentionSessionsSelectHtml(session.id) +
       '</div>' +
       '<p class="form-error" data-form-error role="alert"></p>' +
-      '<div class="form-actions"><button class="btn primary sm" type="button" data-act="form-submit" title="Gửi nhận xét" aria-label="Gửi nhận xét">' + icon("check") + '<span class="btn-text">Gửi nhận xét</span></button><button class="btn ghost sm" type="button" data-act="form-cancel" title="Hủy" aria-label="Hủy">' + icon("close") + '<span class="btn-text">Hủy</span></button></div>' +
+      '<div class="form-actions"><button class="btn primary sm" type="button" data-act="form-submit" title="Gửi bình luận" aria-label="Gửi bình luận">' + icon("check") + '<span class="btn-text">Gửi bình luận</span></button></div>' +
     '</form>';
   }
-  function commentReplyFormHtml(commentId) {
-    return '<form class="inline-form" data-form="comment-reply" data-id="' + esc(commentId) + '" novalidate>' +
-      '<div class="inline-form-head"><span class="inline-form-title">Trả lời</span></div>' +
-      '<label class="field span-2"><span class="field-label">Nội dung</span><textarea class="input" name="body" rows="2"></textarea></label>' +
+  function discussionCreateFormHtml(targetKey) {
+    return '<form class="inline-form" data-form="discussion-create" data-target="' + esc(targetKey) + '" novalidate>' +
+      '<div class="inline-form-grid">' +
+        '<label class="field span-2"><span class="field-label">Tiêu đề</span><input class="input" name="title" autocomplete="off" placeholder="Vấn đề cần bàn luận"></label>' +
+        '<label class="field span-2"><span class="field-label">Quote (tùy chọn)</span><input class="input" name="quote" autocomplete="off" placeholder="Đoạn text được chọn"></label>' +
+        '<label class="field span-2"><span class="field-label">Nội dung</span><textarea class="input" name="body" rows="3"></textarea></label>' +
+        mentionSessionsSelectHtml(null) +
+      '</div>' +
       '<p class="form-error" data-form-error role="alert"></p>' +
-      '<div class="form-actions"><button class="btn primary sm" type="button" data-act="form-submit" title="Gửi trả lời" aria-label="Gửi trả lời">' + icon("check") + '<span class="btn-text">Gửi trả lời</span></button><button class="btn ghost sm" type="button" data-act="form-cancel" title="Hủy" aria-label="Hủy">' + icon("close") + '<span class="btn-text">Hủy</span></button></div>' +
+      '<div class="form-actions"><button class="btn primary sm" type="button" data-act="form-submit" title="Tạo bàn luận" aria-label="Tạo bàn luận">' + icon("check") + '<span class="btn-text">Tạo bàn luận</span></button><button class="btn ghost sm" type="button" data-act="discussion-close" title="Hủy" aria-label="Hủy">' + icon("close") + '<span class="btn-text">Hủy</span></button></div>' +
     '</form>';
   }
-  function commentCardHtml(brief, comment) {
-    const canComment = brief.status !== "dropped" && brief.status !== "done";
-    const replies = comment.replies || [];
-    const stale = comment.quoteStale ? ' <span class="badge">đoạn đã đổi</span>' : '';
-    const quoteRow = comment.quote
-      ? '<div class="verify-detail-row"><span class="verify-detail-label">Quote</span><span class="verify-reason">' + esc(comment.quote) + '</span>' + stale + '</div>'
-      : '';
-    const replyRows = replies.map(function (r) {
-      return '<div class="verify-detail-row"><span class="verify-detail-label">' + esc(r.origin) + ' · ' + esc(fmtShort(r.createdAt)) + '</span><span class="verify-reason">' + esc(r.body) + '</span></div>';
-    }).join("");
-    const buttons = canComment && !comment.resolvedAt
-      ? '<div class="verify-actions"><button class="btn ghost sm" type="button" data-act="comment-reply-open" data-id="' + esc(comment.id) + '" title="Trả lời" aria-label="Trả lời">' + icon("edit") + '<span class="btn-text">Trả lời</span></button><button class="btn sm" type="button" data-act="comment-resolve" data-id="' + esc(comment.id) + '" title="Đánh dấu xong" aria-label="Đánh dấu xong">' + icon("check") + '<span class="btn-text">Đánh dấu xong</span></button></div>'
-      : '';
-    const replyForm = state.form && state.form.kind === "comment-reply" && state.form.itemId === comment.id ? commentReplyFormHtml(comment.id) : "";
-    return '<article class="verify-card' + (comment.resolvedAt ? '' : ' needs-human') + '" data-comment-id="' + esc(comment.id) + '">' +
-      '<div class="verify-head"><div class="verify-code-wrap"><span class="code-badge">Nhận xét</span><span class="group-tag ' + esc(comment.origin) + '">' + esc(comment.origin) + '</span><span class="verify-meta"><span class="dot-sep"></span><span>' + esc(fmtShort(comment.createdAt)) + '</span></span></div>' +
-        '<div class="verify-badges"><span class="badge">' + (comment.resolvedAt ? "đã xong" : "mở") + '</span></div>' +
-      '</div>' +
-      quoteRow +
-      '<p class="verify-text">' + esc(comment.body) + '</p>' +
-      (replyRows ? '<div class="verify-detail">' + replyRows + '</div>' : '') +
-      buttons + replyForm +
-    '</article>';
-  }
-  function commentThreadHtml(brief, targetKey) {
-    if (state.activeCommentTarget !== targetKey) return "";
-    const canComment = brief.status !== "dropped" && brief.status !== "done";
-    const threads = commentsForTarget(targetKey);
-    const formOpen = canComment && state.form && state.form.kind === "comment-add" && state.form.target === targetKey;
-    const addButton = canComment && !formOpen
-      ? '<div class="verify-actions"><button class="btn sm" type="button" data-act="comment-add-open" data-target="' + esc(targetKey) + '" title="Thêm nhận xét" aria-label="Thêm nhận xét">' + icon("plus") + '<span class="btn-text">Thêm nhận xét</span></button></div>'
-      : '';
-    const list = threads.length
-      ? '<div class="verify-list">' + threads.map(function (comment) { return commentCardHtml(brief, comment); }).join("") + '</div>'
-      : '<p class="section-hint">Chưa có nhận xét nào cho mục này.</p>';
-    return '<div class="comment-thread" data-thread="' + esc(targetKey) + '">' + addButton +
-      (formOpen ? commentComposerHtml(targetKey) : "") + list + '</div>';
-  }
-  function commentInboxCardHtml(comment) {
-    const replies = (comment.replies || []).length;
-    const stale = comment.quoteStale ? ' <span class="badge">đoạn đã đổi</span>' : '';
-    const quoteRow = comment.quote
-      ? '<div class="verify-detail-row"><span class="verify-detail-label">Quote</span><span class="verify-reason">' + esc(comment.quote) + '</span>' + stale + '</div>'
-      : '';
-    return '<article class="verify-card" data-inbox-comment-id="' + esc(comment.id) + '">' +
-      '<div class="verify-head"><div class="verify-code-wrap"><span class="code-badge">' + esc(commentTargetLabel(comment)) + '</span><span class="group-tag ' + esc(comment.origin) + '">' + esc(comment.origin) + '</span><span class="verify-meta"><span class="dot-sep"></span><span>' + esc(fmtShort(comment.createdAt)) + '</span>' + (replies ? '<span class="dot-sep"></span><span>' + replies + ' trả lời</span>' : '') + '</span></div>' +
-        '<div class="verify-badges"><span class="badge">' + (comment.resolvedAt ? "đã xong" : "mở") + '</span></div>' +
-      '</div>' +
-      quoteRow +
-      '<p class="verify-text">' + esc(comment.body) + '</p>' +
-      '<div class="verify-actions"><button class="btn ghost sm" type="button" data-act="goto-comment" data-id="' + esc(comment.id) + '" title="Mở tại vị trí" aria-label="Mở tại vị trí">' + icon("arrowRight") + '<span class="btn-text">Mở tại vị trí</span></button></div>' +
+  function sessionInboxCardHtml(session) {
+    return '<article class="verify-card" data-session-id="' + esc(session.id) + '">' +
+      '<div class="verify-head"><div class="verify-code-wrap"><span class="code-badge">' + esc(sessionTargetLabel(session)) + '</span><span class="verify-meta"><span class="dot-sep"></span><span>' + esc(fmtShort(session.updatedAt)) + '</span><span class="dot-sep"></span><span>' + (session.comments || []).length + ' bình luận</span></span></div>' +
+        '<div class="verify-badges"><span class="badge">' + esc(session.status) + '</span></div></div>' +
+      '<p class="verify-text">' + esc(session.title) + '</p>' +
+      '<div class="verify-actions"><button class="btn ghost sm" type="button" data-act="discussion-open-session" data-id="' + esc(session.id) + '" title="Mở phiên" aria-label="Mở phiên">' + icon("arrowRight") + '<span class="btn-text">Mở phiên</span></button></div>' +
     '</article>';
   }
   function commentsSectionHtml(brief) {
-    const comments = commentsOf();
-    const filter = state.commentFilter || "all";
+    const sessions = commentSessionsOf();
+    const filter = state.discussionFilter || "all";
     const counts = {
-      all: comments.length,
-      open: comments.filter(function (comment) { return !comment.resolvedAt; }).length,
-      resolved: comments.filter(function (comment) { return !!comment.resolvedAt; }).length
+      all: sessions.length,
+      open: sessions.filter(function (session) { return session.status === "open"; }).length,
+      closed: sessions.filter(function (session) { return session.status === "closed"; }).length
     };
-    const filtered = comments.filter(function (comment) {
-      if (filter === "open") return !comment.resolvedAt;
-      if (filter === "resolved") return !!comment.resolvedAt;
+    const filtered = sessions.filter(function (session) {
+      if (filter === "open") return session.status === "open";
+      if (filter === "closed") return session.status === "closed";
       return true;
     });
     const options = [
       { key: "all", label: "Tất cả" },
       { key: "open", label: "Đang mở" },
-      { key: "resolved", label: "Đã xong" }
+      { key: "closed", label: "Đã đóng" }
     ];
-    const head = '<div class="section-head"><div><h2 class="section-title">Nhận xét <span class="title-count">' + comments.length + '</span></h2><p class="section-sub">' + counts.open + ' đang mở. Thêm và trả lời tại field hoặc mục verify; tab này để theo dõi và mở nhanh tới vị trí.</p></div></div>';
-    const filters = comments.length
-      ? '<div class="journal-filter" role="group" aria-label="Lọc nhận xét">' + options.map(function (option) {
-          return '<button class="filter-btn ' + (filter === option.key ? "is-active" : "") + '" type="button" data-act="comment-filter" data-filter="' + option.key + '" aria-pressed="' + (filter === option.key) + '">' + option.label + ' <span class="filter-count">' + counts[option.key] + '</span></button>';
+    const head = '<div class="section-head"><div><h2 class="section-title">Nhận xét <span class="title-count">' + sessions.length + '</span></h2><p class="section-sub">' + counts.open + ' phiên đang mở. Bấm Tạo bàn luận tại field hoặc mục verify để mở phiên mới; tab này để theo dõi và mở nhanh.</p></div></div>';
+    const filters = sessions.length
+      ? '<div class="journal-filter" role="group" aria-label="Lọc phiên bàn luận">' + options.map(function (option) {
+          return '<button class="filter-btn ' + (filter === option.key ? "is-active" : "") + '" type="button" data-act="discussion-filter" data-filter="' + option.key + '" aria-pressed="' + (filter === option.key) + '">' + option.label + ' <span class="filter-count">' + counts[option.key] + '</span></button>';
         }).join("") + '</div>'
       : "";
     const list = filtered.length
-      ? '<div class="verify-list">' + filtered.map(commentInboxCardHtml).join("") + '</div>'
-      : (comments.length
-          ? emptyBlock("Không có nhận xét khớp bộ lọc.", "")
-          : emptyBlock("Chưa có nhận xét nào.", "Bấm nút Nhận xét cạnh field hoặc mục verify để thêm tại chỗ."));
+      ? '<div class="verify-list">' + filtered.map(sessionInboxCardHtml).join("") + '</div>'
+      : (sessions.length
+          ? emptyBlock("Không có phiên khớp bộ lọc.", "")
+          : emptyBlock("Chưa có phiên bàn luận nào.", "Bấm Tạo bàn luận cạnh field hoặc mục verify để mở phiên đầu tiên."));
     return head + filters + list;
   }
-
+  function discussionModalHtml() {
+    const d = state.discussion;
+    if (!d) return "";
+    const brief = currentBrief();
+    if (!brief) return "";
+    const canEdit = brief.status !== "dropped" && brief.status !== "done";
+    let label = "Bàn luận";
+    let meta = "";
+    let body = "";
+    if (d.mode === "create") {
+      const targetKey = d.targetKey || "";
+      label = "Tạo bàn luận";
+      meta = targetKeyLabel(targetKey);
+      body = '<div class="section-head"><div><h2 class="section-title">' + esc(targetKeyLabel(targetKey)) + '</h2><p class="section-sub">Phiên bàn luận mới gắn vào ' + esc(targetKeyLabel(targetKey)) + '.</p></div></div>' + discussionCreateFormHtml(targetKey);
+    } else if (d.mode === "list") {
+      const targetKey = d.targetKey || "";
+      const sessions = sessionsForTarget(targetKey);
+      label = "Bàn luận";
+      meta = targetKeyLabel(targetKey);
+      const cards = sessions.length
+        ? '<div class="verify-list">' + sessions.map(function (session) {
+            return '<article class="verify-card"><div class="verify-head"><div class="verify-code-wrap"><span class="group-tag ' + esc(session.status) + '">' + esc(session.status) + '</span><span class="verify-meta"><span class="dot-sep"></span><span>' + esc(fmtShort(session.updatedAt)) + '</span><span class="dot-sep"></span><span>' + (session.comments || []).length + ' bình luận</span></span></div></div>' +
+              '<p class="verify-text">' + esc(session.title) + '</p>' +
+              '<div class="verify-actions"><button class="btn ghost sm" type="button" data-act="discussion-open-session" data-id="' + esc(session.id) + '" title="Mở phiên" aria-label="Mở phiên">' + icon("arrowRight") + '<span class="btn-text">Mở phiên</span></button></div></article>';
+          }).join("") + '</div>'
+        : emptyBlock("Chưa có phiên bàn luận nào.", "Tạo phiên đầu tiên cho mục này.");
+      body = '<div class="section-head"><div><h2 class="section-title">Phiên bàn luận · ' + esc(targetKeyLabel(targetKey)) + '</h2><p class="section-sub">' + sessions.length + ' phiên</p></div>' +
+        (canEdit ? '<div class="section-head-actions"><button class="btn primary sm" type="button" data-act="discussion-create-open" data-target="' + esc(targetKey) + '" title="Tạo bàn luận" aria-label="Tạo bàn luận">' + icon("plus") + '<span class="btn-text">Tạo bàn luận</span></button></div>' : "") +
+        '</div>' + cards;
+    } else if (d.mode === "session") {
+      const session = findCommentSession(d.sessionId);
+      if (!session) return "";
+      const canComment = canEdit && session.status === "open";
+      label = "Phiên bàn luận";
+      meta = sessionTargetLabel(session) + " · " + session.status;
+      const statusButton = canEdit
+        ? (session.status === "open"
+            ? '<button class="btn ghost sm" type="button" data-act="discussion-close-session" data-id="' + esc(session.id) + '" title="Đóng phiên" aria-label="Đóng phiên">' + icon("lock") + '<span class="btn-text">Đóng phiên</span></button>'
+            : '<button class="btn ghost sm" type="button" data-act="discussion-reopen-session" data-id="' + esc(session.id) + '" title="Mở lại phiên" aria-label="Mở lại phiên">' + icon("unlock") + '<span class="btn-text">Mở lại</span></button>')
+        : "";
+      body = '<div class="section-head"><div><h2 class="section-title">' + esc(session.title) + ' <span class="badge">' + esc(session.status) + '</span></h2><p class="section-sub">' + esc(sessionTargetLabel(session)) + ' · ' + (session.comments || []).length + ' bình luận</p></div>' +
+        '<div class="section-head-actions"><button class="btn ghost sm" type="button" data-act="discussion-back-list" data-target="' + esc(sessionTargetKey(session)) + '" title="Danh sách phiên" aria-label="Danh sách phiên">' + icon("arrowLeft") + '<span class="btn-text">Danh sách phiên</span></button>' + statusButton + '</div></div>' +
+        '<div class="verify-list">' + discussionTimelineHtml(session, canComment) + '</div>' +
+        (canComment
+          ? discussionComposerHtml(session)
+          : '<p class="section-hint">' + (session.status === "closed" ? "Phiên đã đóng; mở lại để bình luận." : "Brief đã đóng, chỉ đọc.") + '</p>');
+    }
+    return '<div class="reader-scrim" data-act="discussion-close" aria-hidden="true"></div>' +
+      '<section class="reader-modal" role="dialog" aria-modal="true" aria-label="' + esc(label) + '">' +
+        '<div class="reader-head"><span class="reader-heading"><span class="reader-label">' + esc(label) + '</span>' + (meta ? '<span class="reader-meta">' + esc(meta) + '</span>' : "") + '</span>' +
+          '<button class="btn ghost sm" type="button" data-act="discussion-close" title="Đóng" aria-label="Đóng">' + icon("close") + '<span class="btn-text">Đóng</span></button></div>' +
+        '<div class="reader-body">' + body + '</div>' +
+      '</section>';
+  }
   // ---------- Khung: màn brief và run ----------
   function khungBriefHtml(brief, items, runs, journal, opts) {
     const valid = ["verify", "runs", "journal", "comments", "info"];
@@ -1140,7 +1320,7 @@ ${PANEL_CSS}
       { key: "verify", label: "Tiêu chí", count: items.length },
       { key: "runs", label: "Lượt chạy", count: runs.length },
       { key: "journal", label: "Quyết định", count: journal.length },
-      { key: "comments", label: "Nhận xét", count: openCommentCount() },
+      { key: "comments", label: "Nhận xét", count: openSessionCount() },
       { key: "info", label: "Thông tin brief", count: null }
     ];
     const mainHtml = droppedBanner(brief) + khungBriefHeaderHtml(brief) +
@@ -1268,7 +1448,7 @@ ${PANEL_CSS}
     const prevKiwBody = document.querySelector(".khung-info-widget .kiw-body");
     const prevKiwScroll = prevKiwBody ? prevKiwBody.scrollTop : 0;
     document.body.dataset.fontSize = state.fontSize;
-    if (app) app.innerHTML = screenHtml();
+    if (app) app.innerHTML = screenHtml() + readerModalHtml() + transitionModalHtml() + discussionModalHtml();
     applyWidths();
     const newPane = document.querySelector(".pane-content");
     if (newPane) newPane.scrollTop = state.paneReset ? 0 : prevPaneScroll;
@@ -1316,15 +1496,15 @@ ${PANEL_CSS}
     state.toast = "Đã duyệt brief.";
     await reload();
   }
-  async function performResolveComment(commentId) {
+  async function performSessionStatus(sessionId, action) {
     state.error = null;
     try {
-      await api("/api/comments/" + encodeURIComponent(commentId) + "/resolve", { method: "POST", body: {} });
+      await api("/api/comment-sessions/" + encodeURIComponent(sessionId) + "/" + action, { method: "POST", body: {} });
     } catch (error) {
-      handleError(error, "Lỗi đánh dấu xong nhận xét");
+      handleError(error, action === "close" ? "Lỗi đóng phiên" : "Lỗi mở lại phiên");
       return;
     }
-    state.toast = "Đã đánh dấu xong nhận xét.";
+    state.toast = action === "close" ? "Đã đóng phiên bàn luận." : "Đã mở lại phiên bàn luận.";
     await reload();
   }
   async function performDrop(briefId) {
@@ -1417,6 +1597,32 @@ ${PANEL_CSS}
       return;
     }
 
+    if (kind === "transition") {
+      const id = form.dataset.id || "";
+      const item = findVerifyItem(id);
+      const pending = state.transition && state.transition.itemId === id ? state.transition : null;
+      if (!item || !pending) return;
+      const to = pending.to;
+      const needsEvidence = to === "đạt" || to === "chưa-đạt";
+      const needsReason = to === "chưa-đạt" || to === "chưa-kiểm";
+      const evidence = needsEvidence ? val("evidence") : "";
+      const reason = needsReason ? val("reason") : "";
+      if (needsEvidence && !evidence) { setFormError(form, "Trạng thái " + to + " cần bằng chứng khác rỗng (evidence_required)."); return; }
+      if (needsReason && !reason) { setFormError(form, "Trạng thái " + to + " cần reason khác rỗng (reason_required)."); return; }
+      try {
+        await api("/api/verify/" + encodeURIComponent(id), { method: "POST", body: { to: to, evidence: evidence, reason: reason } });
+      } catch (error) {
+        if (error && error.status === 401) { handleError(error); return; }
+        setFormError(form, errorMessage(error));
+        return;
+      }
+      state.transition = null;
+      state.wrapIssues = null;
+      state.toast = "Đã chuyển " + item.code + " sang " + to + ".";
+      await reload();
+      return;
+    }
+
     if (kind === "unlock") {
       const id = form.dataset.id || "";
       const item = findVerifyItem(id);
@@ -1503,41 +1709,46 @@ ${PANEL_CSS}
       return;
     }
 
-    if (kind === "comment-add") {
+    if (kind === "discussion-create") {
       const target = form.dataset.target || "";
+      const title = val("title");
       const quote = val("quote");
       const body = val("body");
-      if (!target) { setFormError(form, "Thiếu đích cho nhận xét."); return; }
-      if (!body) { setFormError(form, "Nội dung nhận xét không được rỗng (comment_body_required)."); return; }
+      const mentions = fd.getAll("mentionSessions").map(function (x) { return { kind: "session", id: String(x) }; });
+      if (!title) { setFormError(form, "Tiêu đề không được rỗng (comment_title_required)."); return; }
+      if (!body) { setFormError(form, "Nội dung không được rỗng (comment_body_required)."); return; }
       const payload = target.indexOf("field:") === 0
-        ? { field: target.slice(6), quote: quote, body: body }
-        : { itemId: target.slice(5), quote: quote, body: body };
+        ? { field: target.slice(6), title: title, quote: quote, body: body, mentions: mentions }
+        : { itemId: target.slice(5), title: title, quote: quote, body: body, mentions: mentions };
       try {
-        await api("/api/briefs/" + encodeURIComponent(briefId) + "/comments", { method: "POST", body: payload });
+        const res = await api("/api/briefs/" + encodeURIComponent(briefId) + "/comment-sessions", { method: "POST", body: payload });
+        state.discussion = { mode: "session", targetKey: target, sessionId: res.session.id, replyTo: null };
       } catch (error) {
         if (error && error.status === 401) { handleError(error); return; }
         setFormError(form, errorMessage(error));
         return;
       }
-      state.form = null;
-      state.toast = "Đã thêm nhận xét.";
+      state.toast = "Đã tạo phiên bàn luận.";
       await reload();
       return;
     }
 
-    if (kind === "comment-reply") {
-      const id = form.dataset.id || "";
+    if (kind === "discussion-comment") {
+      const sessionId = form.dataset.id || "";
+      const quote = val("quote");
       const body = val("body");
-      if (!body) { setFormError(form, "Nội dung trả lời không được rỗng (comment_body_required)."); return; }
+      if (!body) { setFormError(form, "Nội dung không được rỗng (comment_body_required)."); return; }
+      const mentions = fd.getAll("mentionSessions").map(function (x) { return { kind: "session", id: String(x) }; });
+      if (state.discussion && state.discussion.replyTo) mentions.push({ kind: "comment", id: state.discussion.replyTo });
       try {
-        await api("/api/comments/" + encodeURIComponent(id) + "/replies", { method: "POST", body: { body: body } });
+        await api("/api/comment-sessions/" + encodeURIComponent(sessionId) + "/comments", { method: "POST", body: { body: body, quote: quote, mentions: mentions } });
       } catch (error) {
         if (error && error.status === 401) { handleError(error); return; }
         setFormError(form, errorMessage(error));
         return;
       }
-      state.form = null;
-      state.toast = "Đã gửi trả lời.";
+      if (state.discussion) state.discussion.replyTo = null;
+      state.toast = "Đã gửi bình luận.";
       await reload();
       return;
     }
@@ -1605,46 +1816,83 @@ ${PANEL_CSS}
       case "approve": {
         const id = el.dataset.id;
         const brief = state.briefs.find(function (b) { return b.id === id; });
-        let openCount = brief && brief.openComments ? brief.openComments : 0;
-        if (state.screen === "brief" && currentBrief() && currentBrief().id === id) openCount = openCommentCount();
-        if (openCount > 0 && !window.confirm("Còn " + openCount + " nhận xét chưa xử lý. Duyệt brief luôn?")) break;
+        let openCount = brief && brief.openSessions ? brief.openSessions : 0;
+        if (state.screen === "brief" && currentBrief() && currentBrief().id === id) openCount = openSessionCount();
+        if (openCount > 0 && !window.confirm("Còn " + openCount + " phiên bàn luận đang mở. Duyệt brief luôn?")) break;
         performApprove(id).catch(function (error) { handleError(error); });
         break;
       }
       case "drop": performDrop(el.dataset.id).catch(function (error) { handleError(error); }); break;
       case "done": performMarkDone(el.dataset.id).catch(function (error) { handleError(error); }); break;
-      case "comment-thread-toggle": {
-        const target = el.dataset.target || "";
-        state.activeCommentTarget = state.activeCommentTarget === target ? null : target;
-        render();
-        break;
-      }
-      case "comment-add-open": state.form = { kind: "comment-add", target: el.dataset.target || "" }; render(); break;
-      case "comment-reply-open": state.form = { kind: "comment-reply", itemId: el.dataset.id }; render(); break;
-      case "comment-resolve": performResolveComment(el.dataset.id).catch(function (error) { handleError(error); }); break;
-      case "comment-filter": state.commentFilter = el.dataset.filter || "all"; render(); break;
-      case "goto-comment": {
-        const found = commentsOf().find(function (comment) { return comment.id === el.dataset.id; });
-        if (found) {
-          state.activeCommentTarget = commentTargetKey(found);
-          if (found.field) {
-            state.infoWidgetOpen = true;
-            if (["context", "out", "open"].indexOf(found.field) >= 0) state.innerTab = found.field;
-            state.pendingWidgetTop = true;
-          } else {
-            state.infoWidgetOpen = false;
-            state.subtab = "verify";
-          }
-          state.form = null;
-          render();
-        }
-        break;
-      }
       case "add-open": state.addOpen = true; state.form = null; render(); break;
       case "add-cancel": state.addOpen = false; render(); break;
       case "brief-edit-open": state.briefEditOpen = true; state.form = null; render(); break;
       case "brief-edit-cancel": state.briefEditOpen = false; render(); break;
       case "form-cancel": state.form = null; render(); break;
+      case "discussion-create-open": {
+        const targetKey = el.dataset.target || "";
+        state.discussion = { mode: "create", targetKey: targetKey, replyTo: null };
+        state.reader = null;
+        state.transition = null;
+        state.form = null;
+        render();
+        break;
+      }
+      case "discussion-list-open": {
+        const targetKey = el.dataset.target || "";
+        state.discussion = { mode: "list", targetKey: targetKey, replyTo: null };
+        state.reader = null;
+        state.transition = null;
+        state.form = null;
+        render();
+        break;
+      }
+      case "discussion-open-session": {
+        const found = findCommentSession(el.dataset.id || "");
+        if (found) state.discussion = { mode: "session", targetKey: sessionTargetKey(found), sessionId: found.id, replyTo: null };
+        state.reader = null;
+        state.transition = null;
+        state.form = null;
+        render();
+        break;
+      }
+      case "discussion-back-list": {
+        if (state.discussion) state.discussion = { mode: "list", targetKey: el.dataset.target || state.discussion.targetKey || "", replyTo: null };
+        render();
+        break;
+      }
+      case "discussion-close": state.discussion = null; render(); break;
+      case "discussion-close-session": performSessionStatus(el.dataset.id || "", "close").catch(function (error) { handleError(error); }); break;
+      case "discussion-reopen-session": performSessionStatus(el.dataset.id || "", "reopen").catch(function (error) { handleError(error); }); break;
+      case "discussion-reply-to":
+        if (state.discussion) state.discussion.replyTo = el.dataset.id || null;
+        render();
+        break;
+      case "discussion-reply-clear":
+        if (state.discussion) state.discussion.replyTo = null;
+        render();
+        break;
+      case "discussion-goto-comment": {
+        const target = document.querySelector('[data-comment-id="' + (el.dataset.id || "") + '"]');
+        if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
+        break;
+      }
+      case "discussion-filter": state.discussionFilter = el.dataset.filter || "all"; render(); break;
+      case "transition-open":
+        state.transition = { itemId: el.dataset.id, to: el.dataset.to || "" };
+        state.form = null;
+        state.reader = null;
+        render();
+        break;
+      case "transition-close":
+        state.transition = null;
+        render();
+        break;
+      case "result-edit-open":
+        state.form = { kind: "result", itemId: el.dataset.id };
+        state.addOpen = false;
+        render();
+        break;
       case "definition-open": state.form = { kind: "definition", itemId: el.dataset.id }; render(); break;
       case "delete-open": state.form = { kind: "delete", itemId: el.dataset.id }; render(); break;
       case "unlock-open": state.form = { kind: "unlock", itemId: el.dataset.id }; render(); break;
@@ -1677,6 +1925,21 @@ ${PANEL_CSS}
         break;
       case "toggle-font-menu":
         state.fontMenuOpen = !state.fontMenuOpen;
+        render();
+        break;
+      case "read-more":
+        state.reader = {
+          label: el.dataset.readerLabel || "Nội dung",
+          raw: el.dataset.readerRaw || ""
+        };
+        state.fontMenuOpen = false;
+        render();
+        break;
+      case "ref-open":
+        openRef(el.dataset.id || "", el.dataset.ref || "").catch(function (error) { handleError(error); });
+        break;
+      case "reader-close":
+        state.reader = null;
         render();
         break;
       case "set-font": {
@@ -1744,6 +2007,21 @@ ${PANEL_CSS}
       const step = e.key === "ArrowRight" ? 16 : -16;
       dragWidth(resizeHandle, state.railWidth, state.sideWidth, step);
       saveWidths();
+      return;
+    }
+    if (e.key === "Escape" && state.discussion) {
+      state.discussion = null;
+      render();
+      return;
+    }
+    if (e.key === "Escape" && state.transition) {
+      state.transition = null;
+      render();
+      return;
+    }
+    if (e.key === "Escape" && state.reader) {
+      state.reader = null;
+      render();
       return;
     }
     if (e.key === "Escape" && state.fontMenuOpen) {

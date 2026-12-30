@@ -80,8 +80,13 @@ describe("migrations", () => {
     migrate(db, migrations);
 
     const version = db.query("PRAGMA user_version").get() as { user_version: number };
-    expect(version.user_version).toBe(7);
-    expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'brief_comments'").get()).not.toBeNull();
+    expect(version.user_version).toBe(8);
+    expect(db.query("SELECT COUNT(*) AS count FROM pragma_table_info('journal_anchors') WHERE name IN ('excerpt', 'excerpt_line')").get()).toEqual({ count: 2 });
+    for (const table of ["comment_sessions", "brief_comments", "comment_mentions", "comment_session_events"]) {
+      expect(
+        db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table),
+      ).not.toBeNull();
+    }
     expect(db.query("SELECT id, status FROM briefs WHERE id = 'b1'").get()).toEqual({
       id: "b1",
       status: "ready",

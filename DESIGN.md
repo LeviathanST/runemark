@@ -4,14 +4,14 @@ Chuẩn thiết kế của panel runemark: bố cục, token, thành phần và 
 
 ## Phạm vi
 
-- Trong: bố cục Khung ba pane, ngôn ngữ thị giác, header gộp, modal thông tin brief, tab mục, markdown, menu cỡ chữ, breakpoint, luật giữ khớp giữa CSS và bản thiết kế.
+- Trong: bố cục Khung ba pane, ngôn ngữ thị giác, header gộp, modal thông tin brief, tab mục, markdown cho nội dung dài, modal đọc nội dung, menu cỡ chữ, breakpoint, luật giữ khớp giữa CSS và bản thiết kế.
 - Ngoài: màn mới, đổi luật nghiệp vụ, giao diện variant khác, framework cần build step, asset của bản thiết kế cũ (thanh demo, dữ liệu mẫu, `md-diagram.svg`).
 
 ## Nguồn và luật khớp
 
 - Giao diện được port từ một bản mock HTML tự chứa của hướng Khung. Bản mock không nằm trong repo và bị xóa sau khi port.
 - Toàn bộ CSS sống trong `src/server/panel.css`. CSS được chia nhỏ hay gom lại tùy ý, không đổi giá trị.
-- Năm thay đổi so với bản mock đã được người dùng duyệt, mỗi thay đổi kèm một AC: hàng đợi bỏ rail trái (AC-17), icon nút topbar căn giữa (AC-18), tay kéo đổi bề rộng cột bên (AC-19), modal và scrim nằm trong cột giữa (AC-20, AC-21). Giá trị CSS mới nằm trong `test/fixtures/panel-style-khung.json`.
+- Mười thay đổi so với bản mock đã được người dùng duyệt, mỗi thay đổi kèm AC: hàng đợi bỏ rail trái (AC-19), icon nút topbar căn giữa (AC-20), tay kéo đổi bề rộng cột bên (AC-21), modal và scrim nằm trong cột giữa (AC-22, AC-23), nội dung dài render Markdown kèm nút `Xem thêm...` mở modal đọc (AC-24), cột `Trường` bảng Info rộng 148px (AC-25), nút `Đóng run` trong Wrap card giữ nhãn chữ (AC-26), nút hành động verify và nút trong form hiện nhãn chữ với mô hình nút chuyển nhanh + popup + panel `Sửa` (AC-27), cột phụ màn run trên mobile là hai cột cùng hàng (AC-28), ref bấm mở modal đọc nội dung, không còn trạng thái lệch (AC-29). Giá trị CSS mới nằm trong `test/fixtures/panel-style-khung.json`.
 - `test/fixtures/panel-style-khung.json` giữ token của `:root` và `body[data-variant="khung"]`, mọi cặp `property: value` của bản mock, và sha256 của các block `@font-face`.
 - `bun test test/server/panel-style.test.ts` fail khi CSS panel có giá trị ngoài fixture, token lệch giá trị, font đổi, hoặc `PANEL_HTML` không nhúng `PANEL_CSS`.
 - Đổi giao diện: thêm AC vào `docs/features/panel.md`, sửa fixture và CSS trong cùng commit.
@@ -48,7 +48,7 @@ Chuẩn thiết kế của panel runemark: bố cục, token, thành phần và 
 
 - Mở bằng nút mũi tên cạnh tên session. Đóng bằng nút đó, nút đóng trong modal, hoặc phím Escape.
 - Modal và scrim là con của `.panes-main` (cột giữa), định vị `position: absolute` nên tự nằm trong cột giữa, không cần JS tính vị trí. Modal trượt từ trên xuống dưới header bằng animation `modal-drop-in`, cách mỗi bên 8px, rộng tối đa 1000px, cao tối đa bằng viewport trừ topbar, header và 24px. Dùng `body[data-modal-style="center"]`.
-- Scrim phủ kín cột giữa (`inset: 0`), không phủ rail hay cột phụ (AC-21). Dưới 1020px scrim và modal trở lại `position: fixed` như mock, modal rộng sát mép 4px.
+- Scrim phủ kín cột giữa (`inset: 0`), không phủ rail hay cột phụ (AC-23). Dưới 1020px scrim và modal trở lại `position: fixed` như mock, modal rộng sát mép 4px.
 - Scrim bắt đầu ngay dưới header để header vẫn bấm được lúc modal mở.
 - Dưới 1020px: rộng sát mép, cách 4px mỗi bên, tối đa 760px trên tablet, cùng kiểu trượt từ trên xuống.
 - Nội dung gồm dòng meta (trạng thái, project, cập nhật, duyệt), tiêu đề, `why`, rồi thanh tab mục.
@@ -71,6 +71,41 @@ Chuẩn thiết kế của panel runemark: bố cục, token, thành phần và 
 - Nội dung rỗng hiện `không có`. Thiếu thư viện thì render thành chữ thô.
 - Cú pháp hỗ trợ: heading 1 đến 6, đoạn văn, đậm, nghiêng, đậm nghiêng, gạch ngang, inline code, code block có tên ngôn ngữ, blockquote, danh sách không thứ tự, có thứ tự, lồng nhau, task list, bảng, đường kẻ ngang, liên kết, hình ảnh, xuống dòng cứng, HTML an toàn.
 - Style nằm trong `.md-body`: heading theo cỡ kèm đường kẻ, mã inline nền tối, code block cuộn ngang, blockquote vạch accent, bảng cuộn ngang, task list có checkbox, ảnh bo góc và giới hạn chiều rộng, tất cả co theo cỡ chữ.
+
+## Nội dung dài trên card
+
+- Trường nội dung dài dùng `.md-body`: `text`, `reason`, `evidence` của verify card và `title`, `why`, `rejected`, `evidence` của journal card (AC-24).
+- Nội dung dài hơn 240 ký tự có thêm class `.md-clamp`: gập 4 dòng, dưới là nút `.read-more` `Xem thêm...`.
+- Bấm `Xem thêm...` mở `.reader-modal` ở giữa màn hình, `.reader-scrim` phủ toàn viewport, nội dung render lại bằng `.md-body`; đóng bằng nút, scrim hoặc Escape.
+
+## Bảng Info của run
+
+- Cột `Trường` rộng 148px, cột `Giá trị` nhận phần còn lại (AC-25).
+
+## Đường kẻ ngang
+
+- Không dùng đường kẻ ngang trang trí trong nội dung (AC-31): `.verify-actions` không còn `border-top`; `.reader-head`, `.kiw-head`, `.kiw-sec-head`, `.md-body h1`, `.issues li`, `.kiw-facts` không còn `border-bottom`/`border-top`.
+- Vẫn giữ đường dưới topbar, dưới header gộp, và đường kẻ dòng của các bảng: `.info-table`, `.facts-grid .fact`, bảng trong `.md-body`.
+
+## Refs trong journal card
+
+- Mỗi ref một chip `.ref-chip.ref-link` (nền `--surface-2`, xám, là nút bấm được, hover viền `--line-strong`); bấm mở `.reader-modal` ở chế độ code (AC-29). Không có chip trạng thái hay dòng hint trạng thái.
+- Chế độ code của modal dùng `.reader-code`: monospace, `white-space: pre`, cuộn ngang, mỗi dòng có số dòng; ref `path:line` hiện đúng dòng đã chụp, ref `path` hiện toàn file hiện tại.
+- Loại nội dung theo loại ref ở [docs/features/panel.md](docs/features/panel.md) AC-29, AC-30; quy tắc ghi ref ở [docs/specs/store-schema.md](docs/specs/store-schema.md).
+
+## Hành động trên verify card
+
+- Nút trong `.verify-actions` và `.form-actions` hiện nhãn chữ (cỡ 12px, padding 0 10px, gap 6px), không bị ép về nút vuông 32px (AC-27).
+- Chuyển trạng thái là nút nhanh `Đạt`, `Chưa đạt`, `Chưa kiểm` trên card; cần evidence hay reason thì mở popup dùng lại `.reader-modal` / `.reader-scrim` (cùng kiểu với modal đọc nội dung), có `Lưu kết quả` và `Hủy`.
+- Sửa một kết quả đã chốt là nút `Sửa` mở panel inline `.inline-form` (trạng thái, evidence, reason) với `Lưu kết quả` và `Hủy`; panel này chỉ hiện sau khi bấm `Sửa`.
+
+## Cột phụ màn run trên mobile
+
+- Dưới 1020px, `.khung-run .panes-side` là grid hai cột bằng nhau: Wrap card và khối `Run` nằm cùng hàng; giữ hai cột cả dưới 620px (AC-28).
+
+## Wrap card cột phải
+
+- Nút `Đóng run` trong Wrap card giữ nhãn chữ: `.wrap-card.compact .btn.full` rộng 100%, cao 36px, cỡ chữ 13px, icon cách chữ 7px; khung ẩn `.btn-text` và ép `.btn` về 32px vuông không áp cho nút này (AC-26).
 
 ## Menu cỡ chữ
 

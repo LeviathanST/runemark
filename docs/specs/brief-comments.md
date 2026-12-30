@@ -1,6 +1,8 @@
 ---
-serve-purpose: Luật comment hai chiều trên brief draft và ready, quyền human và agent, cảnh báo khi duyệt còn comment mở
+serve-purpose: Luật phiên bàn luận kiểu issue trên brief draft và ready, comment phẳng, mention, timeline và cảnh báo khi duyệt
 status: implemented
+decided-by: LeviathanST
+decided-on: 2026-12-30
 updated-on: 2026-12-30
 related-docs:
   - docs/features/panel.md
@@ -10,85 +12,77 @@ related-docs:
   - docs/decisions.md
 ---
 
-# Feature: Comment trên brief
+# Feature: Phiên bàn luận trên brief
 
 ## Mục tiêu
 
-Human và agent trao đổi ngay trên brief `draft` hoặc `ready` bằng comment gắn theo field hoặc verify item, thay cho chat trôi. Agent đọc comment để sửa brief, trả lời lại; chỉ human đánh dấu comment xong. Panel cảnh báo khi human duyệt gate lúc còn comment mở.
+Human và agent trao đổi trên brief `draft` hoặc `ready` bằng phiên bàn luận kiểu issue. Mỗi component như field hoặc verify item có thể có nhiều phiên cùng lúc cho nhiều vấn đề khác nhau. Comment phẳng trong phiên, có mention comment hoặc phiên khác, và timeline ghi mọi thao tác vòng đời. Panel chỉ hiện điểm vào `Tạo bàn luận` tại component, trao đổi diễn ra trong modal phiên; tab `Nhận xét` là inbox theo dõi các phiên.
 
 ## Phạm vi
 
-- Trong: bảng `brief_comments` ở migration v7; tạo comment gốc, trả lời và resolve; quyền human và agent; quote lệch thì báo `quoteStale`; 3 MCP tool mới `brief_comment_list`, `brief_comment_create`, `brief_comment_reply` (tool surface từ 11 lên 14); nút `Nhận xét` tại field và card verify item; tab `Nhận xét` trên panel làm inbox theo dõi; badge số comment mở trên card hàng đợi; confirm cảnh báo ở nút `Duyệt brief` khi còn comment mở; cập nhật `store-schema.md`, `docs/skills.md`, `docs/features/panel.md` và skill `work`.
-- Ngoài: không sửa hay xóa comment; không reaction, mention hay notification; không comment trên màn run hoặc journal; không highlight inline theo range ký tự; không đổi luật `approve` ở server; không ghi journal cho comment; không export hay sync; brief `dropped` hoặc `done` chỉ đọc comment.
+- Trong: bốn bảng `comment_sessions`, `brief_comments`, `comment_mentions`, `comment_session_events` ở migration v8; tạo phiên với tiêu đề và comment đầu; thêm comment phẳng vào phiên đang mở; mention comment cùng phiên hoặc phiên khác cùng brief; đóng/mở lại phiên có ghi event; `quoteStale` tính lúc đọc; 3 MCP tool `brief_comment_list`, `brief_comment_create`, `brief_comment_add` (tool surface 14); panel nút `Tạo bàn luận`/`Bàn luận (N)`, modal phiên dùng style `.reader-modal`, timeline comment và event, tab `Nhận xét` inbox, badge `N phiên mở` trên card hàng đợi, confirm cảnh báo khi duyệt còn phiên mở.
+- Ngoài: không sửa hay xóa comment; không reaction, notification hay realtime; không reply lồng (comment phẳng, trả lời bằng mention); không comment trên màn run hay journal; không range highlight theo ký tự; không đổi luật approve ở server; không ghi journal cho phiên bàn luận; brief `dropped` hoặc `done` chỉ đọc phiên; không thêm CSS mới ngoài design hiện có.
 
 ## Mô hình dữ liệu
 
-Bảng `brief_comments` thêm ở migration v7, bảng thứ mười của store; chi tiết schema cập nhật ở [store-schema.md](store-schema.md).
+Chi tiết bảng ở [store-schema.md](store-schema.md), migration v8.
 
-| Trường | Kiểu | Ràng buộc |
-| --- | --- | --- |
-| `id` | TEXT | khóa chính, UUID v4 |
-| `brief_id` | TEXT | references `briefs(id)` on delete cascade |
-| `parent_id` | TEXT nullable | references `brief_comments(id)` on delete cascade; khác null là reply, chỉ trỏ tới comment gốc |
-| `field` | TEXT nullable | một trong `task`, `why`, `context`, `out`, `open`; chỉ comment gốc |
-| `verify_item_id` | TEXT nullable | references `verify_items(id)` on delete cascade; chỉ comment gốc |
-| `quote` | TEXT | mặc định rỗng; đoạn text được chọn lúc tạo comment, không lưu offset |
-| `body` | TEXT | bắt buộc khác rỗng sau khi trim |
-| `origin` | TEXT | `human` hoặc `agent` |
-| `resolved_at` | TEXT nullable | chỉ comment gốc; null là comment mở |
-| `created_at` | TEXT | thời điểm tạo |
-
-- Comment gốc có đúng một trong `field` hoặc `verify_item_id` khác null. Reply có cả hai null và `parent_id` khác null; reply của reply bị từ chối.
-- `quoteStale` là giá trị tính lúc đọc, không lưu cột: true khi `quote` khác rỗng và không còn là chuỗi con của nội dung đích hiện tại (`briefs.field` tương ứng hoặc `verify_items.text`).
-- Purge brief xóa comment theo cascade. Không migration dữ liệu cũ.
-- Comment không sinh journal row; không thêm journal type.
+- `comment_sessions`: `id`, `brief_id`, `field` hoặc `verify_item_id` (đúng một trong hai), `title`, `status` (`open`/`closed`), `created_at`, `updated_at`. Một component có nhiều phiên; không unique theo target.
+- `brief_comments`: `id`, `session_id`, `quote`, `body`, `origin`, `created_at`. Comment phẳng, không `parent_id`, không `resolved_at`.
+- `comment_mentions`: `id`, `comment_id`, `target_comment_id` hoặc `target_session_id` (đúng một trong hai), xóa theo comment được nhắc hoặc phiên được nhắc.
+- `comment_session_events`: `id`, `session_id`, `type` (`created`/`closed`/`reopened`), `origin`, `detail`, `created_at`.
+- `quoteStale` tính lúc đọc cho từng comment: true khi `quote` khác rỗng và không còn là chuỗi con của nội dung đích hiện tại của phiên (`briefs.field` tương ứng hoặc `verify_items.text`).
+- Purge brief xóa phiên, comment, mention và event theo cascade. Không migration dữ liệu cũ của bản nháp trước; migration v8 tạo bảng mới.
+- Không sinh journal row cho thao tác bàn luận; không thêm journal type.
 
 ## Luồng chính
 
-### UC-1: Human tạo comment, trả lời và resolve tại component
+### UC-1: Human mở phiên bàn luận từ component và thao tác trong phiên
 
-1. Trên màn brief `draft` hoặc `ready`, mỗi field `task`, `why`, `context`, `out`, `open` trong modal thông tin brief và mỗi card verify item có nút `Nhận xét` kèm số comment. Bấm nút mở thread ngay tại component cùng composer; đích lấy từ component, không chọn đích bằng dropdown.
-2. Human nhập body và quote tùy chọn. Server kiểm brief không ở `dropped` hoặc `done`, target hợp lệ và thuộc brief, body khác rỗng, rồi tạo comment gốc `origin=human`.
-3. Human trả lời một comment gốc ngay trong thread bằng `POST /api/comments/:id/replies`; reply có `origin=human`.
-4. Human bấm `Đánh dấu xong` trong thread gọi `POST /api/comments/:id/resolve`, server đặt `resolved_at`.
-5. Tab `Nhận xét` là inbox theo dõi: lọc `Tất cả`, `Đang mở`, `Đã xong`; mỗi card hiện đích, quote, body, state, số reply và nút `Mở tại vị trí` để mở modal đúng field hoặc nhảy về verify item và mở thread tại chỗ. Tab không có form thêm comment.
-6. Thao tác tạo, trả lời, resolve trên brief `dropped` hoặc `done` bị từ chối với `brief_dropped` hoặc `brief_done`.
+1. Trên brief `draft` hoặc `ready`, mỗi field `task`, `why`, `context`, `out`, `open` trong modal thông tin brief và mỗi card verify item có nút `Tạo bàn luận`. Nếu component đã có phiên, hiện thêm nút `Bàn luận (N)` để mở danh sách phiên của component. Brief `dropped` hoặc `done` chỉ còn nút `Bàn luận (N)` đọc.
+2. Bấm `Tạo bàn luận` mở modal nhập tiêu đề, nội dung đầu, quote tùy chọn và chọn mention phiên khác nếu có. Server kiểm brief không `dropped`/`done`, target hợp lệ thuộc brief, tiêu đề và body khác rỗng, mention hợp lệ, rồi tạo phiên `open`, event `created`, comment đầu `origin=human`.
+3. Modal phiên dùng `.reader-modal` gồm tiêu đề, đích, chip `open`/`closed`, nút `Đóng phiên` hoặc `Mở lại`, timeline gồm comment và event theo thời gian, composer ở cuối nếu phiên đang mở.
+4. Comment mới là comment phẳng `origin=human`; human có thể bấm `Trả lời` trên một comment để thêm mention comment đó, hoặc chọn phiên khác trong brief để thêm mention phiên.
+5. `Đóng phiên` gọi `closeCommentSession`, đổi status sang `closed`, ghi event `closed` origin human, thời gian. Phiên `closed` chỉ đọc, không thêm comment. `Mở lại` gọi `reopenCommentSession`, đổi sang `open`, ghi event `reopened`. Thao tác lặp lại đúng trạng thái hiện tại không ghi event mới.
+6. Tab `Nhận xét` ở màn brief là inbox phiên: lọc `Tất cả`, `Đang mở`, `Đã đóng`; card hiện đích, tiêu đề, trạng thái, số bình luận, cập nhật và nút `Mở phiên`. Tab không có form tạo comment.
+7. Thao tác tạo phiên, thêm comment, đóng, mở lại trên brief `dropped` hoặc `done` bị từ chối `brief_dropped` hoặc `brief_done`.
 
-### UC-2: Agent đọc comment, tạo comment và trả lời qua MCP
+### UC-2: Agent đọc và bình luận qua MCP
 
-1. `brief_comment_list { briefId, status? }` trả danh sách comment gốc kèm mảng `replies` và cờ `quoteStale`. `status` nhận `unread` (mặc định), `read`, hoặc `all`; giá trị khác trả `comment_status_invalid`. Thread `unread` là thread chưa resolve và tin nhắn cuối trong thread (comment gốc hoặc reply cuối) có origin `human`; thread `read` là phần còn lại (tin cuối do agent hoặc đã resolve). `all` trả mọi thread.
-2. `brief_comment_create { briefId, field?, itemId?, quote?, body }` tạo comment gốc `origin=agent`; cùng luật target và body như human.
-3. `brief_comment_reply { commentId, body }` tạo reply `origin=agent` cho một comment gốc đang mở; reply vào comment đã resolve bị từ chối `comment_resolved`.
-4. Agent không có tool resolve. Gọi HTTP `POST /api/comments/:id/resolve` bằng agent token bị từ chối `human_only`.
-5. Skill `work` protocol briefing thêm bước đọc `brief_comment_list` trước khi sửa draft; tool description và `reference/tools.md`, `reference/errors.md` cập nhật.
+1. `brief_comment_list { briefId, status? }` trả danh sách phiên kèm `comments`, `events`, `mentions` và `quoteStale`. `status` nhận `unread` (mặc định), `read`, `all`; giá trị khác trả `comment_status_invalid`. Phiên `unread` là phiên `open` và comment cuối cùng có origin `human`; phiên `read` là phần còn lại (comment cuối do agent hoặc phiên đã đóng).
+2. `brief_comment_create { briefId, field?|itemId, title, body, quote?, mentions? }` tạo phiên mới `origin=agent` với comment đầu; mention loại `session` trỏ tới phiên khác cùng brief; mention loại `comment` bị từ chối trong comment đầu vì phiên mới chưa có comment.
+3. `brief_comment_add { sessionId, body, quote?, mentions? }` thêm comment phẳng `origin=agent` vào phiên đang `open`; phiên `closed` trả `session_closed`. Mention comment chỉ trỏ tới comment cùng phiên; mention session chỉ trỏ tới phiên khác cùng brief.
+4. Agent không có tool đóng hay mở lại phiên. Gọi HTTP close/reopen bằng agent token nhận `human_only`.
+5. Skill `work` protocol briefing đọc `brief_comment_list` mặc định danh sách phiên unread trước khi sửa draft; tool description và `reference/tools.md`, `reference/errors.md` cập nhật.
 
-### UC-3: Duyệt brief khi còn comment mở
+### UC-3: Duyệt brief khi còn phiên mở
 
-1. Panel tính số comment gốc có `resolved_at` null của brief.
-2. Khi human bấm `Duyệt brief` và số đó lớn hơn 0, panel hiện confirm cảnh báo nêu số comment mở; hủy thì không gọi approve; đồng ý thì gọi `POST /api/briefs/:id/approve` như hiện tại.
-3. Server không đổi luật approve: brief `draft` vẫn approve được khi còn comment mở. Cảnh báo chỉ ở panel.
+1. Panel tính số phiên `open` của brief.
+2. Khi human bấm `Duyệt brief` và số phiên mở lớn hơn 0, panel hiện confirm cảnh báo nêu số phiên; hủy thì không gọi approve; đồng ý thì gọi `POST /api/briefs/:id/approve` như hiện tại.
+3. Server không đổi luật approve: brief `draft` vẫn approve được khi còn phiên mở.
 
 ## Hợp đồng API / interface
 
-- Internal: `createBriefComment(db, briefId, input, actor)`, `replyBriefComment(db, commentId, body, actor)`, `resolveBriefComment(db, commentId, actor)` (human-only), `listBriefComments(db, briefId)` (kèm `replies`, `quoteStale`).
-- HTTP human: `POST /api/briefs/:id/comments` body `{ field?, itemId?, quote?, body }`; `POST /api/comments/:id/replies` body `{ body }`; `POST /api/comments/:id/resolve` body `{}`. Ba route chỉ nhận human token.
-- HTTP đọc: `GET /api/briefs/:id` thêm `comments`; `GET /api/state` thêm `openComments` cho mỗi brief.
-- MCP agent: thêm `brief_comment_list`, `brief_comment_create`, `brief_comment_reply`; tool list thành 14 tool; người gọi là agent token như các tool hiện có. `brief_comment_list` có `status` enum `unread|read|all`, mặc định `unread`.
-- Lỗi: `comment_body_required`, `comment_not_found`, `comment_target_invalid`, `comment_resolved`, `brief_dropped`, `brief_done`, `human_only`; mọi lỗi có `code`, `kind=needs_user`, `message`.
+- Internal: `createCommentSession(db, briefId, input, actor)`, `addCommentSessionComment(db, sessionId, input, actor)`, `closeCommentSession(db, sessionId, actor)`, `reopenCommentSession(db, sessionId, actor)`, `listCommentSessions(db, briefId, status)`.
+- HTTP human: `POST /api/briefs/:id/comment-sessions` body `{ field?, itemId?, title, body, quote?, mentions? }`; `POST /api/comment-sessions/:id/comments` body `{ body, quote?, mentions? }`; `POST /api/comment-sessions/:id/close` body `{}`; `POST /api/comment-sessions/:id/reopen` body `{}`. Bốn route chỉ nhận human token.
+- HTTP đọc: `GET /api/briefs/:id` thêm `commentSessions`; `GET /api/state` thêm `openSessions` cho mỗi brief.
+- MCP agent: `brief_comment_list`, `brief_comment_create`, `brief_comment_add`; tổng 14 tool; không có tool close/reopen.
+- Mentions: mảng `{ kind: "comment"|"session", id }`; trùng lặp bị gộp.
+- Lỗi: `comment_title_required`, `comment_body_required`, `comment_target_invalid`, `comment_mention_invalid`, `comment_status_invalid`, `session_not_found`, `session_closed`, `brief_dropped`, `brief_done`, `human_only`; mọi lỗi có `code`, `kind=needs_user`, `message`.
 
 ## Acceptance criteria
 
 | ID | Điều kiện | Cách kiểm |
 | --- | --- | --- |
-| `AC-1` | Migration v7 tạo bảng `brief_comments` đủ cột và ràng buộc; purge brief xóa comment của brief đó, không đụng brief khác | `bun test test/store/migrations.test.ts`, `bun test test/store/comments.test.ts`, `bun test test/store/purge.test.ts` |
-| `AC-2` | Human và agent tạo comment gốc, reply trên brief `draft` và `ready` thành công; brief `dropped` hoặc `done` từ chối tạo, reply, resolve với `brief_dropped` hoặc `brief_done`; body rỗng trả `comment_body_required`; resolve chỉ human, agent gọi HTTP resolve nhận `human_only` | `bun test test/state/brief-comments.test.ts` và `bun test test/server/api.test.ts` |
-| `AC-3` | Target sai bị từ chối `comment_target_invalid`: field ngoài enum, itemId không thuộc brief, thiếu hoặc có cả hai target ở comment gốc, reply của reply; reply vào comment đã resolve bị từ chối `comment_resolved`; `quoteStale` true khi quote không còn trong nội dung đích, false khi còn hoặc quote rỗng | `bun test test/state/brief-comments.test.ts` |
-| `AC-4` | MCP có đúng 14 tool gồm `brief_comment_list`, `brief_comment_create`, `brief_comment_reply`; agent token gọi được ba tool này; `brief_comment_list` trả comment gốc kèm `replies` và `quoteStale`; không có MCP tool resolve; skill lint xanh | `bun test test/state/brief-comments.test.ts`, `bun test test/skills/lint.test.ts` |
-| `AC-7` | `brief_comment_list` mặc định chỉ trả thread `unread`: chưa resolve và tin cuối do human. Agent reply thì thread thành `read`; human reply lại vào thread đó thì `unread` lại; human resolve thì thread không còn `unread`. `status=read` chỉ trả thread read, `status=all` trả tất cả; `status` sai trả `comment_status_invalid` | `bun test test/state/brief-comments.test.ts` |
-| `AC-5` | Server vẫn approve brief `draft` khi còn comment mở; panel hiện confirm cảnh báo khi bấm `Duyệt brief` còn comment mở, hủy thì không gọi approve | `bun test test/server/api.test.ts` và bước thủ công: tạo comment mở trên brief draft, bấm `Duyệt brief`, thấy confirm có số comment; bấm hủy, brief vẫn `draft` |
-| `AC-6` | Panel có nút `Nhận xét` tại từng field và card verify item để thêm, trả lời, đánh dấu xong tại chỗ; tab `Nhận xét` là inbox có lọc và nút `Mở tại vị trí`; card hàng đợi hiện badge số comment mở; quote lệch hiện `đoạn đã đổi` | Bước thủ công trên panel: bấm `Nhận xét` tại field task, thêm comment có quote, sửa text field làm quote mất, thấy `đoạn đã đổi`; mở tab `Nhận xét` lọc `Đang mở`, bấm `Mở tại vị trí` tới đúng field; thêm reply, resolve, badge giảm |
+| `AC-1` | Migration v8 tạo bốn bảng phiên/comment/mention/event đúng cột và ràng buộc; purge brief xóa phiên, comment, mention và event của brief, không đụng brief khác; schema version là 8 | `bun test test/store/schema.test.ts`, `bun test test/store/migrations.test.ts`, `bun test test/store/comments.test.ts` |
+| `AC-2` | Human và agent tạo phiên với tiêu đề và comment đầu trên brief `draft` và `ready`; thêm comment vào phiên `open`; phiên `closed` từ chối comment `session_closed`; close/reopen chỉ human, ghi event `closed`/`reopened` với origin và thời gian, lặp lại đúng trạng thái không ghi thêm event; brief `dropped`/`done` từ chối mọi thao tác với `brief_dropped`/`brief_done`; thiếu tiêu đề/body trả `comment_title_required`/`comment_body_required`; agent gọi HTTP close/reopen nhận `human_only` | `bun test test/state/brief-comments.test.ts` và `bun test test/server/api.test.ts` |
+| `AC-3` | Target phiên sai bị từ chối `comment_target_invalid` (field ngoài enum, itemId không thuộc brief, thiếu hoặc có cả hai target); mention comment chỉ hợp lệ trong cùng phiên, mention session chỉ hợp lệ với phiên khác cùng brief, sai trả `comment_mention_invalid`; mention trùng bị gộp; `quoteStale` true khi quote không còn trong nội dung đích, false khi còn hoặc quote rỗng | `bun test test/state/brief-comments.test.ts` |
+| `AC-4` | MCP có đúng 14 tool gồm `brief_comment_list`, `brief_comment_create`, `brief_comment_add`; agent token gọi được ba tool; `brief_comment_list` trả phiên kèm comments, events, mentions, quoteStale; không có MCP tool close/reopen; skill lint xanh | `bun test test/state/brief-comments.test.ts`, `bun test test/skills/lint.test.ts` |
+| `AC-5` | Server vẫn approve brief `draft` khi còn phiên mở; panel hiện confirm cảnh báo khi bấm `Duyệt brief` còn phiên mở, hủy thì không gọi approve | `bun test test/server/api.test.ts` và bước thủ công: tạo phiên mở trên brief draft, bấm `Duyệt brief`, thấy confirm nêu số phiên; bấm hủy, brief vẫn `draft` |
+| `AC-6` | Panel có nút `Tạo bàn luận` tại field và verify item, nút `Bàn luận (N)` khi đã có phiên; modal phiên dùng `.reader-modal` hiển thị timeline comment và event, cho thêm comment, đóng/mở lại, hiện chip mention comment và phiên; tab `Nhận xét` là inbox lọc `Tất cả`/`Đang mở`/`Đã đóng` có nút `Mở phiên`; card hàng đợi hiện badge `N phiên mở`; quote lệch hiện `đoạn đã đổi` | Bước thủ công trên panel và Chromium headless: tạo phiên tại field task và verify item, thấy timeline event `created` rồi comment; thêm comment có mention comment và phiên khác; đóng phiên thấy event `closed`, composer ẩn, mở lại thấy event `reopened`; mở tab `Nhận xét` lọc và mở phiên |
+| `AC-7` | `brief_comment_list` mặc định chỉ trả phiên `unread`: phiên `open` và comment cuối do human. Agent comment thì phiên thành `read`; human comment tiếp vào phiên đó thì `unread` lại; phiên `closed` không còn `unread`. `status=read` chỉ trả phần còn lại, `status=all` trả tất cả; `status` sai trả `comment_status_invalid` | `bun test test/state/brief-comments.test.ts` |
 
 ## Câu hỏi mở
 
-- Có cần mở lại comment đã resolve không? V1 không có, chỉ resolve một chiều.
-- Có cần xóa hoặc sửa comment không? V1 không có.
+- Có cần sửa hoặc xóa comment không? V1 không có.
+- Có cần thông báo đẩy khi phiên mở/đóng không? V1 không có.

@@ -9,6 +9,11 @@ import type {
   BriefComment,
   BriefStatus,
   CommentField,
+  CommentMention,
+  CommentSession,
+  CommentSessionEvent,
+  CommentSessionEventType,
+  CommentSessionStatus,
   JournalEntry,
   JournalType,
   Machine,
@@ -620,7 +625,15 @@ function refFilePath(ref: string): string {
   return match ? match[1] : ref;
 }
 
-function isPathRef(ref: string): boolean {
+export function refLine(ref: string): number | null {
+  const match = /:(\d+)(?::\d+)?$/.exec(ref);
+  return match ? Number(match[1]) : null;
+}
+
+const URL_REF = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+export function isPathRef(ref: string): boolean {
+  if (URL_REF.test(ref)) return false;
   const path = refFilePath(ref);
   return path.includes("/") || /\.[A-Za-z0-9]+$/.test(path);
 }
@@ -637,17 +650,108 @@ function hashFile(absolutePath: string): string | null {
   }
 }
 
+const EXCERPT_MAX = 1024;
+const REF_FILE_MAX = 200000;
+
+function readExcerpt(absolutePath: string, line: number): { line: number; text: string } | null {
+  let text: string;
+  try {
+    text = readFileSync(absolutePath, "utf8");
+  } catch {
+    return null;
+  }
+  const lines = text.split(/\r?\n/);
+  if (line < 1 || line > lines.length) return null;
+  const row = lines[line - 1];
+  const clipped = row.length > EXCERPT_MAX ? row.slice(0, EXCERPT_MAX) + "…" : row;
+  return { line, text: clipped };
+}
+
+export type JournalAnchor = {
+  ref: string;
+  path: string;
+  hash: string | null;
+  excerpt: string | null;
+  excerptLine: number | null;
+  createdAt: string;
+};
+
+export function getAnchor(db: Database, journalId: string, ref: string): JournalAnchor | null {
+  const row = db
+    .query(
+      `SELECT ref, path, hash, excerpt, excerpt_line, created_at
+       FROM journal_anchors WHERE journal_id = ? AND ref = ?`,
+    )
+    .get(journalId, ref) as {
+    ref: string;
+    path: string;
+    hash: string | null;
+    excerpt: string | null;
+    excerpt_line: number | null;
+    created_at: string;
+  } | null;
+  if (!row) return null;
+  return {
+    ref: row.ref,
+    path: row.path,
+    hash: row.hash,
+    excerpt: row.excerpt,
+    excerptLine: row.excerpt_line,
+    createdAt: row.created_at,
+  };
+}
+
+export type RefView =
+  | { kind: "line"; content: string; line: number; capturedAt: string; truncated: boolean }
+  | { kind: "file"; content: string | null; truncated: boolean; missing?: boolean }
+  | { kind: "none" };
+
+export function readRefView(db: Database, journalId: string, ref: string, baseDir: string): RefView {
+  const line = refLine(ref);
+  if (line !== null) {
+    const anchor = getAnchor(db, journalId, ref);
+    if (!anchor) return { kind: "none" };
+    return {
+      kind: "line",
+      content: anchor.excerpt || "",
+      line: anchor.excerptLine || line,
+      capturedAt: anchor.createdAt,
+      truncated: false,
+    };
+  }
+  if (!isPathRef(ref)) return { kind: "none" };
+  try {
+    const raw = readFileSync(anchorPath(refFilePath(ref), baseDir), "utf8");
+    const truncated = raw.length > REF_FILE_MAX;
+    return { kind: "file", content: truncated ? raw.slice(0, REF_FILE_MAX) : raw, truncated };
+  } catch {
+    return { kind: "file", content: null, truncated: false, missing: true };
+  }
+}
+
 export function recordAnchors(db: Database, journalId: string, refs: string[], baseDir: string): void {
   const at = now();
   for (const ref of refs) {
     if (!isPathRef(ref)) continue;
     const path = refFilePath(ref);
-    const hash = hashFile(anchorPath(path, baseDir));
+    const absolute = anchorPath(path, baseDir);
+    const hash = hashFile(absolute);
+    const line = refLine(ref);
+    const excerpt = line !== null ? readExcerpt(absolute, line) : null;
     db.query(
       `INSERT OR REPLACE INTO journal_anchors
-        (journal_id, ref, path, hash, exists_at_write, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(journalId, ref, path, hash, hash ? 1 : 0, at);
+        (journal_id, ref, path, hash, exists_at_write, created_at, excerpt, excerpt_line)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      journalId,
+      ref,
+      path,
+      hash,
+      hash ? 1 : 0,
+      at,
+      excerpt ? excerpt.text : null,
+      excerpt ? excerpt.line : null,
+    );
   }
 }
 
@@ -821,89 +925,223 @@ export function revokeMachine(db: Database, id: string): void {
   db.query("UPDATE machines SET revoked_at = ? WHERE id = ?").run(now(), id);
 }
 
-type BriefCommentRow = {
+type CommentSessionRow = {
   id: string;
   brief_id: string;
-  parent_id: string | null;
   field: CommentField | null;
   verify_item_id: string | null;
-  quote: string;
-  body: string;
-  origin: ActorKind;
-  resolved_at: string | null;
+  title: string;
+  status: CommentSessionStatus;
   created_at: string;
+  updated_at: string;
 };
 
-function mapBriefComment(row: BriefCommentRow): BriefComment {
+function mapCommentSession(row: CommentSessionRow): CommentSession {
   return {
     id: row.id,
     briefId: row.brief_id,
-    parentId: row.parent_id,
     field: row.field,
     verifyItemId: row.verify_item_id,
-    quote: row.quote,
-    body: row.body,
-    origin: row.origin,
-    resolvedAt: row.resolved_at,
+    title: row.title,
+    status: row.status,
     createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
-export function createBriefComment(
+type BriefCommentRow = {
+  id: string;
+  session_id: string;
+  quote: string;
+  body: string;
+  origin: ActorKind;
+  created_at: string;
+};
+
+type CommentMentionRow = {
+  id: string;
+  comment_id: string;
+  target_comment_id: string | null;
+  target_session_id: string | null;
+};
+
+function mapMention(row: CommentMentionRow): CommentMention {
+  return row.target_comment_id
+    ? { kind: "comment", id: row.target_comment_id }
+    : { kind: "session", id: row.target_session_id! };
+}
+
+export function listCommentMentions(db: Database, commentId: string): CommentMention[] {
+  const rows = db
+    .query("SELECT * FROM comment_mentions WHERE comment_id = ? ORDER BY rowid ASC")
+    .all(commentId) as CommentMentionRow[];
+  return rows.map(mapMention);
+}
+
+function mapBriefComment(db: Database, row: BriefCommentRow): BriefComment {
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    quote: row.quote,
+    body: row.body,
+    origin: row.origin,
+    createdAt: row.created_at,
+    mentions: listCommentMentions(db, row.id),
+    quoteStale: false,
+  };
+}
+
+export function createCommentSession(
   db: Database,
   input: {
     briefId: string;
-    parentId?: string | null;
     field?: CommentField | null;
     verifyItemId?: string | null;
-    quote?: string;
-    body: string;
-    origin: ActorKind;
-    resolvedAt?: string | null;
+    title: string;
+    status?: CommentSessionStatus;
+    createdAt?: string;
   },
-): BriefComment {
+): CommentSession {
   const id = randomUUID();
+  const at = input.createdAt ?? now();
   db.query(
-    `INSERT INTO brief_comments
-      (id, brief_id, parent_id, field, verify_item_id, quote, body, origin, resolved_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO comment_sessions
+      (id, brief_id, field, verify_item_id, title, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.briefId,
-    input.parentId ?? null,
     input.field ?? null,
     input.verifyItemId ?? null,
-    input.quote ?? "",
-    input.body,
-    input.origin,
-    input.resolvedAt ?? null,
-    now(),
+    input.title,
+    input.status ?? "open",
+    at,
+    at,
   );
+  return getCommentSession(db, id)!;
+}
+
+export function getCommentSession(db: Database, id: string): CommentSession | null {
+  const row = db.query("SELECT * FROM comment_sessions WHERE id = ?").get(id) as CommentSessionRow | null;
+  return row ? mapCommentSession(row) : null;
+}
+
+export function listCommentSessionsByBrief(db: Database, briefId: string): CommentSession[] {
+  const rows = db
+    .query("SELECT * FROM comment_sessions WHERE brief_id = ? ORDER BY created_at DESC, rowid DESC")
+    .all(briefId) as CommentSessionRow[];
+  return rows.map(mapCommentSession);
+}
+
+export function updateCommentSessionStatus(
+  db: Database,
+  id: string,
+  status: CommentSessionStatus,
+  at = now(),
+): CommentSession {
+  db.query("UPDATE comment_sessions SET status = ?, updated_at = ? WHERE id = ?").run(status, at, id);
+  return getCommentSession(db, id)!;
+}
+
+export function touchCommentSession(db: Database, id: string, at = now()): void {
+  db.query("UPDATE comment_sessions SET updated_at = ? WHERE id = ?").run(at, id);
+}
+
+export function createBriefCommentRow(
+  db: Database,
+  input: {
+    sessionId: string;
+    quote?: string;
+    body: string;
+    origin: ActorKind;
+    createdAt?: string;
+  },
+): BriefComment {
+  const id = randomUUID();
+  const at = input.createdAt ?? now();
+  db.query(
+    `INSERT INTO brief_comments (id, session_id, quote, body, origin, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(id, input.sessionId, input.quote ?? "", input.body, input.origin, at);
   return getBriefComment(db, id)!;
 }
 
 export function getBriefComment(db: Database, id: string): BriefComment | null {
   const row = db.query("SELECT * FROM brief_comments WHERE id = ?").get(id) as BriefCommentRow | null;
-  return row ? mapBriefComment(row) : null;
+  return row ? mapBriefComment(db, row) : null;
 }
 
-export function listCommentsByBrief(db: Database, briefId: string): BriefComment[] {
+export function listCommentsBySession(db: Database, sessionId: string): BriefComment[] {
   const rows = db
-    .query("SELECT * FROM brief_comments WHERE brief_id = ? ORDER BY created_at ASC, rowid ASC")
-    .all(briefId) as BriefCommentRow[];
-  return rows.map(mapBriefComment);
+    .query("SELECT * FROM brief_comments WHERE session_id = ? ORDER BY created_at ASC, rowid ASC")
+    .all(sessionId) as BriefCommentRow[];
+  return rows.map((row) => mapBriefComment(db, row));
 }
 
-export function resolveBriefCommentRow(db: Database, id: string, resolvedAt: string): BriefComment {
-  db.query("UPDATE brief_comments SET resolved_at = ? WHERE id = ?").run(resolvedAt, id);
-  return getBriefComment(db, id)!;
+export function addCommentMention(db: Database, commentId: string, mention: CommentMention): void {
+  db.query(
+    `INSERT INTO comment_mentions (id, comment_id, target_comment_id, target_session_id)
+     VALUES (?, ?, ?, ?)`,
+  ).run(
+    randomUUID(),
+    commentId,
+    mention.kind === "comment" ? mention.id : null,
+    mention.kind === "session" ? mention.id : null,
+  );
 }
 
-export function countOpenCommentsByBrief(db: Database): Map<string, number> {
+type CommentSessionEventRow = {
+  id: string;
+  session_id: string;
+  type: CommentSessionEventType;
+  origin: ActorKind;
+  detail: string;
+  created_at: string;
+};
+
+export function createCommentSessionEvent(
+  db: Database,
+  input: {
+    sessionId: string;
+    type: CommentSessionEventType;
+    origin: ActorKind;
+    detail?: string;
+    createdAt?: string;
+  },
+): CommentSessionEvent {
+  const id = randomUUID();
+  const at = input.createdAt ?? now();
+  db.query(
+    `INSERT INTO comment_session_events (id, session_id, type, origin, detail, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(id, input.sessionId, input.type, input.origin, input.detail ?? "", at);
+  return {
+    id,
+    sessionId: input.sessionId,
+    type: input.type,
+    origin: input.origin,
+    detail: input.detail ?? "",
+    createdAt: at,
+  };
+}
+
+export function listCommentSessionEvents(db: Database, sessionId: string): CommentSessionEvent[] {
   const rows = db
-    .query(
-      "SELECT brief_id, COUNT(*) AS count FROM brief_comments WHERE parent_id IS NULL AND resolved_at IS NULL GROUP BY brief_id",
-    )
+    .query("SELECT * FROM comment_session_events WHERE session_id = ? ORDER BY created_at ASC, rowid ASC")
+    .all(sessionId) as CommentSessionEventRow[];
+  return rows.map((row) => ({
+    id: row.id,
+    sessionId: row.session_id,
+    type: row.type,
+    origin: row.origin,
+    detail: row.detail,
+    createdAt: row.created_at,
+  }));
+}
+
+export function countOpenSessionsByBrief(db: Database): Map<string, number> {
+  const rows = db
+    .query("SELECT brief_id, COUNT(*) AS count FROM comment_sessions WHERE status = 'open' GROUP BY brief_id")
     .all() as { brief_id: string; count: number }[];
   return new Map(rows.map((row) => [row.brief_id, row.count]));
 }

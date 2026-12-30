@@ -88,6 +88,8 @@ Các phép toán nội bộ mà tầng transport bước sau phải gọi, khôn
 
 Quyền có hai vai: `human` từ panel, `agent` từ token máy. Mọi phép toán đổi trạng thái đều nhận actor và bị kiểm tra ở tầng này, transport không tự quyết. Brief `dropped` hoặc `done` bị từ chối ở mọi phép toán sửa brief, sửa verify, unlock và drop.
 
+`refs` của journal entry dùng hai dạng đường dẫn có ý nghĩa riêng: `path:line` hoặc `path:line:col` để server chụp đúng dòng đó làm bằng chứng bất biến, `path` để chỉ cả file và đọc sống khi xem; ref khác (symbol, mã quyết định) là nhãn. URL không tính là path.
+
 ### Bảng chuyển verify
 
 Nhóm agent:

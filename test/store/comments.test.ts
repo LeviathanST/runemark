@@ -1,95 +1,118 @@
 import { describe, expect, it } from "bun:test";
 import { setup } from "../helpers.ts";
 import {
-  countOpenCommentsByBrief,
+  addCommentMention,
+  countOpenSessionsByBrief,
   createBrief,
-  createBriefComment,
-  createVerifyItem,
+  createBriefCommentRow,
+  createCommentSession,
+  createCommentSessionEvent,
   getBriefComment,
-  listCommentsByBrief,
+  getCommentSession,
+  listCommentMentions,
+  listCommentSessionEvents,
+  listCommentSessionsByBrief,
+  listCommentsBySession,
   purgeBrief,
-  resolveBriefCommentRow,
+  updateCommentSessionStatus,
 } from "../../src/store/queries.ts";
 
-describe("brief comments store", () => {
-  it("AC-1 stores top-level comments and replies and counts open top-level comments", () => {
+describe("comment session store", () => {
+  it("AC-1 stores sessions, flat comments, mentions and events", () => {
     const { db, brief } = setup([{ code: "V1", group: "agent", text: "works" }]);
     const item = db.query("SELECT id FROM verify_items WHERE brief_id = ?").get(brief.id) as { id: string };
 
-    const top = createBriefComment(db, {
+    const fieldSession = createCommentSession(db, {
       briefId: brief.id,
       field: "task",
+      title: "Task wording",
+    });
+    const verifySession = createCommentSession(db, {
+      briefId: brief.id,
+      verifyItemId: item.id,
+      title: "Verify evidence",
+    });
+    const first = createBriefCommentRow(db, {
+      sessionId: fieldSession.id,
       quote: "thing",
       body: "Tighten this",
       origin: "human",
     });
-    const reply = createBriefComment(db, {
-      briefId: brief.id,
-      parentId: top.id,
-      body: "Updated the task",
+    const second = createBriefCommentRow(db, {
+      sessionId: fieldSession.id,
+      body: "Done",
       origin: "agent",
     });
-    const onVerify = createBriefComment(db, {
-      briefId: brief.id,
-      verifyItemId: item.id,
-      body: "Add evidence",
+    addCommentMention(db, second.id, { kind: "comment", id: first.id });
+    addCommentMention(db, second.id, { kind: "session", id: verifySession.id });
+    const created = createCommentSessionEvent(db, {
+      sessionId: fieldSession.id,
+      type: "created",
       origin: "human",
     });
+    const closed = createCommentSessionEvent(db, {
+      sessionId: fieldSession.id,
+      type: "closed",
+      origin: "human",
+    });
+    updateCommentSessionStatus(db, fieldSession.id, "closed");
 
-    expect(getBriefComment(db, top.id)?.body).toBe("Tighten this");
-    expect(listCommentsByBrief(db, brief.id).map((comment) => comment.id)).toEqual([
-      top.id,
-      reply.id,
-      onVerify.id,
+    expect(getCommentSession(db, fieldSession.id)?.status).toBe("closed");
+    expect(listCommentSessionsByBrief(db, brief.id).map((session) => session.id)).toEqual([
+      verifySession.id,
+      fieldSession.id,
     ]);
-    expect(countOpenCommentsByBrief(db).get(brief.id)).toBe(2);
-
-    resolveBriefCommentRow(db, top.id, "2026-12-29T00:00:00.000Z");
-    expect(getBriefComment(db, top.id)?.resolvedAt).toBe("2026-12-29T00:00:00.000Z");
-    expect(countOpenCommentsByBrief(db).get(brief.id)).toBe(1);
+    expect(listCommentsBySession(db, fieldSession.id).map((comment) => comment.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
+    expect(getBriefComment(db, second.id)?.mentions).toEqual([
+      { kind: "comment", id: first.id },
+      { kind: "session", id: verifySession.id },
+    ]);
+    expect(listCommentMentions(db, second.id).length).toBe(2);
+    expect(listCommentSessionEvents(db, fieldSession.id).map((event) => event.id)).toEqual([
+      created.id,
+      closed.id,
+    ]);
+    expect(countOpenSessionsByBrief(db).get(brief.id)).toBe(1);
   });
 
-  it("AC-1 rejects a top-level comment with zero or two targets and a reply with a target", () => {
+  it("AC-1 enforces session target and mention constraints in schema", () => {
     const { db, brief } = setup();
-    const item = db.query("SELECT id FROM verify_items WHERE brief_id = ?").get(brief.id);
-    expect(item).toBeNull();
-    const verify = createVerifyItem(db, { briefId: brief.id, code: "V1", group: "agent", text: "works" });
-    const top = createBriefComment(db, {
-      briefId: brief.id,
-      field: "task",
-      body: "valid top",
-      origin: "human",
-    });
-    const insert = db.query(
-      `INSERT INTO brief_comments (id, brief_id, parent_id, field, verify_item_id, quote, body, origin, created_at)
-       VALUES (?, ?, ?, ?, ?, '', 'x', 'human', 't')`,
+    const insertSession = db.query(
+      `INSERT INTO comment_sessions (id, brief_id, field, verify_item_id, title, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'x', 'open', 't', 't')`,
     );
+    expect(() => insertSession.run("s0", brief.id, null, null)).toThrow();
 
-    expect(() => insert.run("c0", brief.id, null, null, null)).toThrow();
-    expect(() => insert.run("c1", brief.id, null, "task", verify.id)).toThrow();
-    expect(() => insert.run("c2", brief.id, top.id, "task", null)).toThrow();
-    expect(() => insert.run("c3", brief.id, top.id, null, verify.id)).toThrow();
+    const session = createCommentSession(db, { briefId: brief.id, field: "task", title: "A" });
+    const comment = createBriefCommentRow(db, { sessionId: session.id, body: "b", origin: "human" });
+    const insertMention = db.query(
+      `INSERT INTO comment_mentions (id, comment_id, target_comment_id, target_session_id)
+       VALUES (?, ?, ?, ?)`,
+    );
+    expect(() => insertMention.run("m0", comment.id, null, null)).toThrow();
   });
 
-  it("AC-1 purge brief removes its comments without touching another brief", () => {
+  it("AC-1 purge brief removes sessions, comments, mentions and events without touching another brief", () => {
     const { db, brief, project } = setup();
     const other = createBrief(db, { projectId: project.id, slug: "other", task: "Other", why: "Other" });
-    const keep = createBriefComment(db, {
-      briefId: brief.id,
-      field: "task",
-      body: "Removed with brief",
-      origin: "human",
-    });
-    const kept = createBriefComment(db, {
-      briefId: other.id,
-      field: "task",
-      body: "Kept",
-      origin: "human",
-    });
+    const session = createCommentSession(db, { briefId: brief.id, field: "task", title: "Removed" });
+    const otherSession = createCommentSession(db, { briefId: other.id, field: "task", title: "Kept" });
+    const comment = createBriefCommentRow(db, { sessionId: session.id, body: "x", origin: "human" });
+    const keptComment = createBriefCommentRow(db, { sessionId: otherSession.id, body: "y", origin: "human" });
+    addCommentMention(db, comment.id, { kind: "session", id: otherSession.id });
+    addCommentMention(db, keptComment.id, { kind: "session", id: session.id });
+    createCommentSessionEvent(db, { sessionId: session.id, type: "created", origin: "human" });
 
     purgeBrief(db, brief.id);
 
-    expect(getBriefComment(db, keep.id)).toBeNull();
-    expect(getBriefComment(db, kept.id)).not.toBeNull();
+    expect(getCommentSession(db, session.id)).toBeNull();
+    expect(getBriefComment(db, comment.id)).toBeNull();
+    expect(listCommentsBySession(db, session.id)).toEqual([]);
+    expect(listCommentSessionEvents(db, session.id)).toEqual([]);
+    expect(getCommentSession(db, otherSession.id)).not.toBeNull();
+    expect(listCommentMentions(db, keptComment.id)).toEqual([]);
   });
 });

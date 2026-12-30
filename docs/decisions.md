@@ -1,7 +1,7 @@
 ---
 serve-purpose: Nhật ký các quyết định đã chốt, theo số hiệu ổn định
 status: living
-updated-on: 2026-12-29
+updated-on: 2026-12-30
 ---
 
 # Quyết định đã chốt
@@ -85,4 +85,4 @@ Mỗi dòng là một quyết định. Khi một quyết định bị thay, gi�
 - **D50:** Khóa verify sau wrap rejection chỉ chặn agent. Human sửa state, evidence, reason, định nghĩa hoặc xóa item đang khóa trực tiếp được; lần sửa thành công tự gỡ `locked_at`. Human chọn được một trong ba trạng thái final `đạt`, `chưa-đạt`, `chưa-kiểm` từ mọi trạng thái, kể cả chọn lại trạng thái hiện tại; `đạt` chỉ cần evidence, không bắt buộc reason, còn `chưa-đạt` cần evidence và reason, `chưa-kiểm` cần reason. Agent gọi `verify_update` trên item khóa vẫn nhận `verify_locked`. Panel hiện dropdown trạng thái trực tiếp trên card verify, không cần bấm Sửa kết quả hay unlock trước.
 - **D51:** Bổ sung D50. `locked_at` chỉ đặt cho item `group=agent` khi wrap bị từ chối; item `group=human` không bị khóa vì agent đã bị `verify_human_requires_human` chặn chốt. Wrap không sinh `verify_locked` cho item `group=human`, kể cả row cũ còn `locked_at`. Panel luôn hiện badge `cần bạn chốt` và form `Kết quả <code>` cho mục human ở `chưa-làm` hoặc `chờ-human`, không hiện nút `Mở khóa` cho mục human. Message `verify_waiting_human` và `verify_human_unconfirmed` chỉ human chọn verdict trong panel.
 - **D52:** Đã bị D53 thay thế phần số tool. Bản cũ: Thay phần số tool của D37. `startRun` chỉ nhận actor human; agent gọi `POST /api/runs` nhận `human_only`. MCP bỏ tool `run_start`, còn 11 tool. Human mở run bằng `runemark open --brief <slug|id>`, `runemark open`, hoặc `runemark run start`; `runemark open` in dòng `runemark: brief <slug> (<briefId>)` trước khi spawn opencode.
-- **D53:** Thay phần số tool của D52. Thêm comment hai chiều trên brief `draft` và `ready`: bảng `brief_comments` ở migration v7; human và agent tạo comment gốc, reply; chỉ human resolve; brief `dropped` hoặc `done` chỉ đọc comment; quote lệch tính `quoteStale` lúc đọc; approve ở server không đổi, panel confirm cảnh báo khi còn comment mở. MCP thêm `brief_comment_list`, `brief_comment_create`, `brief_comment_reply`, còn 14 tool. Comment không ghi journal.
+- **D53:** Thay phần số tool của D52. Phiên bàn luận kiểu issue trên brief `draft` và `ready`: bảng `comment_sessions`, `brief_comments` phẳng theo `session_id`, `comment_mentions`, `comment_session_events` ở migration v8. Một component có nhiều phiên; human và agent tạo phiên và thêm comment; chỉ human đóng/mở lại phiên, mỗi lần đổi trạng thái ghi event vào timeline; comment mention comment cùng phiên hoặc phiên khác cùng brief; phiên `closed` chỉ đọc; brief `dropped`/`done` chỉ đọc; approve ở server không đổi, panel confirm cảnh báo khi còn phiên mở. MCP thêm `brief_comment_list`, `brief_comment_create`, `brief_comment_add`, còn 14 tool. Comment không ghi journal.
