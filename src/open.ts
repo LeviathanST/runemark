@@ -9,6 +9,8 @@ export type OpenOptions = {
   opencodeBin?: string;
   base?: string;
   binPath?: string;
+  skillDir?: string;
+  host?: string;
 };
 
 export type OpenResult = {
@@ -168,8 +170,12 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
     ...(process.env as Record<string, string>),
     RUNEMARK_URL: base,
     RUNEMARK_CLI: options.binPath ?? defaultBinPath(),
+    RUNEMARK_SKILL_DIR: options.skillDir ?? process.env.RUNEMARK_SKILL_DIR ?? resolve(import.meta.dir, "..", "skills", "work"),
+    RUNEMARK_PROJECT_ID: project.id,
+    RUNEMARK_HOST: options.host ?? process.env.RUNEMARK_HOST ?? "opencode",
     RUNEMARK_TOKEN: agentToken,
   };
+  if (briefId) env.RUNEMARK_BRIEF_ID = briefId;
   if (runId) env.RUNEMARK_RUN_ID = runId;
   const opencode = options.opencodeBin ?? process.env.RUNEMARK_OPENCODE_BIN ?? "opencode";
   const child = Bun.spawn([opencode, "--prompt", prompt], {

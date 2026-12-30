@@ -11,7 +11,17 @@ type OpenResult = {
   exit: number;
   stdout: string;
   stderr: string;
-  call: { argv: string[]; runId: string | null } | null;
+  call: {
+    argv: string[];
+    runId: string | null;
+    env: {
+      RUNEMARK_RUN_ID: string | null;
+      RUNEMARK_BRIEF_ID: string | null;
+      RUNEMARK_PROJECT_ID: string | null;
+      RUNEMARK_SKILL_DIR: string | null;
+      RUNEMARK_HOST: string | null;
+    };
+  } | null;
 };
 
 type Env = {
@@ -36,7 +46,17 @@ async function withEnv(fn: (env: Env) => Promise<void>): Promise<void> {
     [
       "#!/usr/bin/env bun",
       'import { writeFileSync } from "node:fs";',
-      'writeFileSync(process.env.FAKE_OPENCODE_OUT ?? "", JSON.stringify({ argv: process.argv.slice(2), runId: process.env.RUNEMARK_RUN_ID ?? null }));',
+      'writeFileSync(process.env.FAKE_OPENCODE_OUT ?? "", JSON.stringify({',
+      "  argv: process.argv.slice(2),",
+      "  runId: process.env.RUNEMARK_RUN_ID ?? null,",
+      "  env: {",
+      "    RUNEMARK_RUN_ID: process.env.RUNEMARK_RUN_ID ?? null,",
+      "    RUNEMARK_BRIEF_ID: process.env.RUNEMARK_BRIEF_ID ?? null,",
+      "    RUNEMARK_PROJECT_ID: process.env.RUNEMARK_PROJECT_ID ?? null,",
+      "    RUNEMARK_SKILL_DIR: process.env.RUNEMARK_SKILL_DIR ?? null,",
+      "    RUNEMARK_HOST: process.env.RUNEMARK_HOST ?? null,",
+      "  },",
+      "}));",
       'console.log("fake-opencode-started");',
       "",
     ].join("\n"),
@@ -83,7 +103,7 @@ async function withEnv(fn: (env: Env) => Promise<void>): Promise<void> {
       child.exited,
     ]);
     const call = existsSync(outFile)
-      ? (JSON.parse(readFileSync(outFile, "utf8")) as { argv: string[]; runId: string | null })
+      ? (JSON.parse(readFileSync(outFile, "utf8")) as NonNullable<OpenResult["call"]>)
       : null;
     return { exit, stdout, stderr, call };
   };
@@ -115,10 +135,31 @@ describe("runemark open brief selection", () => {
       expect(result.stdout).toContain(`runemark: brief draft-one (${brief.id})`);
       expect(result.call).not.toBeNull();
       expect(result.call?.runId).toBeNull();
+      expect(result.call?.env.RUNEMARK_RUN_ID).toBeNull();
+      expect(result.call?.env.RUNEMARK_BRIEF_ID).toBe(brief.id);
+      expect(result.call?.env.RUNEMARK_PROJECT_ID).toBe(env.project.id);
+      expect(result.call?.env.RUNEMARK_SKILL_DIR).toBe(join(root, "skills", "work"));
+      expect(result.call?.env.RUNEMARK_HOST).toBe("opencode");
       expect(result.call?.argv.join(" ")).toContain("--prompt");
       expect(result.call?.argv.join(" ")).toContain(`Runemark briefing for brief ${brief.id}`);
       const runs = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
       expect(runs.runs).toEqual([]);
+    });
+  });
+
+  it("sets project and skill env for a seed briefing without a brief id", async () => {
+    await withEnv(async (env) => {
+      const result = await env.open(["review-pr-12"]);
+      expect(result.exit).toBe(0);
+      expect(result.call).not.toBeNull();
+      expect(result.call?.runId).toBeNull();
+      expect(result.call?.env.RUNEMARK_RUN_ID).toBeNull();
+      expect(result.call?.env.RUNEMARK_BRIEF_ID).toBeNull();
+      expect(result.call?.env.RUNEMARK_PROJECT_ID).toBe(env.project.id);
+      expect(result.call?.env.RUNEMARK_SKILL_DIR).toBe(join(root, "skills", "work"));
+      expect(result.call?.env.RUNEMARK_HOST).toBe("opencode");
+      expect(result.call?.argv.join(" ")).toContain("Runemark seed: review-pr-12");
+      expect(result.call?.argv.join(" ")).toContain(`Project ${env.project.id}.`);
     });
   });
 
@@ -143,10 +184,14 @@ describe("runemark open brief selection", () => {
       expect(runs.runs.length).toBe(1);
       expect(runs.runs[0].attempt).toBe(1);
       expect(first.call?.runId).toBe(runs.runs[0].id);
+      expect(first.call?.env.RUNEMARK_RUN_ID).toBe(runs.runs[0].id);
+      expect(first.call?.env.RUNEMARK_BRIEF_ID).toBe(brief.id);
+      expect(first.call?.env.RUNEMARK_PROJECT_ID).toBe(env.project.id);
 
       const second = await env.open(["--brief", brief.id]);
       expect(second.exit).toBe(0);
       expect(second.call?.runId).toBe(first.call?.runId);
+      expect(second.call?.env.RUNEMARK_BRIEF_ID).toBe(brief.id);
       const runsAfter = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
       expect(runsAfter.runs.length).toBe(1);
     });
