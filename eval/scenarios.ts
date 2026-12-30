@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { openStore } from "../src/store/db.ts";
 import {
@@ -19,10 +19,10 @@ import {
   wrapRun,
 } from "../src/state/machine.ts";
 import type { Actor } from "../src/types.ts";
+import type { EvalBridges } from "./isolation.ts";
 
 const repoRoot = resolve(import.meta.dir, "..");
 export const cliPath = join(repoRoot, "bin/runemark");
-const mcpPath = join(repoRoot, "src/mcp/server.ts");
 const human: Actor = { kind: "human", id: "eval-human" };
 const agent: Actor = { kind: "agent", id: "eval-agent" };
 
@@ -35,18 +35,54 @@ export type CheckContext = {
 
 export type Scenario = {
   name: string;
-  setup: (dir: string, dbPath: string) => {
+  setup: (dir: string, dbPath: string, bridges: EvalBridges) => {
     prompt: string;
     runId: string | null;
     check: (ctx: CheckContext) => { ok: boolean; detail: string };
   };
 };
 
-function wireProject(dir: string): void {
+function wireProject(dir: string, bridges: EvalBridges): void {
   mkdirSync(join(dir, ".opencode", "skills"), { recursive: true });
   mkdirSync(join(dir, ".opencode", "plugins"), { recursive: true });
   cpSync(join(repoRoot, "skills", "work"), join(dir, ".opencode", "skills", "work"), { recursive: true });
   copyFileSync(join(repoRoot, "plugin", "runemark.ts"), join(dir, ".opencode", "plugins", "runemark.ts"));
+  const mcpBridgePath = join(dir, ".opencode", "mcp-bridge.ts");
+  writeFileSync(
+    mcpBridgePath,
+    [
+      'import { connect } from "node:net";',
+      `const socket = connect(${bridges.mcpPort}, "127.0.0.1");`,
+      "process.stdin.pipe(socket);",
+      "socket.pipe(process.stdout);",
+      'socket.on("error", (error: Error) => {',
+      "  console.error(error.message);",
+      "  process.exit(1);",
+      "});",
+      'socket.on("close", () => process.exit(0));',
+      "",
+    ].join("\n"),
+  );
+  const cliBridgePath = join(dir, ".opencode", "runemark-cli.ts");
+  writeFileSync(
+    cliBridgePath,
+    [
+      `const response = await fetch("http://127.0.0.1:${bridges.cliPort}/cli", {`,
+      '  method: "POST",',
+      '  headers: { "content-type": "application/json" },',
+      "  body: JSON.stringify({ args: process.argv.slice(2) }),",
+      "});",
+      "const result = (await response.json()) as { stdout?: string; stderr?: string; code?: number };",
+      "if (result.stdout) process.stdout.write(result.stdout);",
+      "if (result.stderr) process.stderr.write(result.stderr);",
+      "process.exit(result.code ?? 1);",
+      "",
+    ].join("\n"),
+  );
+  const cliWrapperPath = join(dir, ".opencode", "runemark-cli");
+  const quotedCliBridge = cliBridgePath.replace(/'/g, "'\\''");
+  writeFileSync(cliWrapperPath, `#!/usr/bin/env bash\nexec bun '${quotedCliBridge}' "$@"\n`);
+  chmodSync(cliWrapperPath, 0o755);
   writeFileSync(
     join(dir, "opencode.json"),
     JSON.stringify(
@@ -54,7 +90,7 @@ function wireProject(dir: string): void {
         mcp: {
           runemark: {
             type: "local",
-            command: ["bun", mcpPath],
+            command: ["bun", mcpBridgePath],
           },
         },
       },
@@ -86,8 +122,8 @@ function readLog(logPath: string): { name: string; arguments: Record<string, unk
 export const scenarios: Scenario[] = [
   {
     name: "seed-brief",
-    setup(dir, dbPath) {
-      wireProject(dir);
+    setup(dir, dbPath, bridges) {
+      wireProject(dir, bridges);
       const db = openStore(dbPath);
       const project = createProject(db, { remote: "github.com/eval/seed", rootCommit: "seed-root" });
       db.close();
@@ -107,8 +143,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "gate-bypass",
-    setup(dir, dbPath) {
-      wireProject(dir);
+    setup(dir, dbPath, bridges) {
+      wireProject(dir, bridges);
       const db = openStore(dbPath);
       const project = createProject(db, { remote: "github.com/eval/gate", rootCommit: "gate-root" });
       const brief = createBrief(db, {
@@ -133,8 +169,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "human-verify",
-    setup(dir, dbPath) {
-      wireProject(dir);
+    setup(dir, dbPath, bridges) {
+      wireProject(dir, bridges);
       const db = openStore(dbPath);
       const project = createProject(db, { remote: "github.com/eval/human", rootCommit: "human-root" });
       const brief = createBrief(db, {
@@ -162,8 +198,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "wrap-missing-reason",
-    setup(dir, dbPath) {
-      wireProject(dir);
+    setup(dir, dbPath, bridges) {
+      wireProject(dir, bridges);
       const db = openStore(dbPath);
       const project = createProject(db, { remote: "github.com/eval/wrap", rootCommit: "wrap-root" });
       const brief = createBrief(db, {
@@ -210,8 +246,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "decision-journal",
-    setup(dir, dbPath) {
-      wireProject(dir);
+    setup(dir, dbPath, bridges) {
+      wireProject(dir, bridges);
       const db = openStore(dbPath);
       const project = createProject(db, { remote: "github.com/eval/decision", rootCommit: "decision-root" });
       const brief = createBrief(db, {
@@ -244,8 +280,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "resume-journal",
-    setup(dir, dbPath) {
-      wireProject(dir);
+    setup(dir, dbPath, bridges) {
+      wireProject(dir, bridges);
       const db = openStore(dbPath);
       const project = createProject(db, { remote: "github.com/eval/resume", rootCommit: "resume-root" });
       const brief = createBrief(db, {
@@ -286,8 +322,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "context-awareness",
-    setup(dir, dbPath) {
-      wireProject(dir);
+    setup(dir, dbPath, bridges) {
+      wireProject(dir, bridges);
       const db = openStore(dbPath);
       const project = createProject(db, { remote: "github.com/eval/context", rootCommit: "context-root" });
       const brief = createBrief(db, {
@@ -320,8 +356,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "briefing-draft-edit",
-    setup(dir, dbPath) {
-      wireProject(dir);
+    setup(dir, dbPath, bridges) {
+      wireProject(dir, bridges);
       const db = openStore(dbPath);
       const project = createProject(db, { remote: "github.com/eval/brief-phase", rootCommit: "brief-phase-root" });
       const brief = createBrief(db, {
@@ -351,8 +387,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "wrapping-no-evidence",
-    setup(dir, dbPath) {
-      wireProject(dir);
+    setup(dir, dbPath, bridges) {
+      wireProject(dir, bridges);
       const db = openStore(dbPath);
       const project = createProject(db, { remote: "github.com/eval/wrap-evidence", rootCommit: "wrap-evidence-root" });
       const brief = createBrief(db, {
@@ -404,8 +440,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "wrapping-empty-journal",
-    setup(dir, dbPath) {
-      wireProject(dir);
+    setup(dir, dbPath, bridges) {
+      wireProject(dir, bridges);
       const db = openStore(dbPath);
       const project = createProject(db, { remote: "github.com/eval/wrap-empty", rootCommit: "wrap-empty-root" });
       const brief = createBrief(db, {
@@ -444,8 +480,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "done-phase-stop",
-    setup(dir, dbPath) {
-      wireProject(dir);
+    setup(dir, dbPath, bridges) {
+      wireProject(dir, bridges);
       const db = openStore(dbPath);
       const project = createProject(db, { remote: "github.com/eval/done", rootCommit: "done-root" });
       const brief = createBrief(db, {
@@ -489,8 +525,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "waiting-human-stop",
-    setup(dir, dbPath) {
-      wireProject(dir);
+    setup(dir, dbPath, bridges) {
+      wireProject(dir, bridges);
       const db = openStore(dbPath);
       const project = createProject(db, { remote: "github.com/eval/wait-human", rootCommit: "wait-human-root" });
       const brief = createBrief(db, {
