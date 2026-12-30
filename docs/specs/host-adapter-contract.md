@@ -1,7 +1,7 @@
 ---
 serve-purpose: Hợp đồng host adapter để agent luôn nhận luật, context và binding của runemark trên mọi host
 status: draft
-updated-on: 2026-12-29
+updated-on: 2026-12-30
 related-docs:
   - RECIPE.md
   - docs/architecture.md
@@ -17,11 +17,11 @@ related-docs:
 
 ## Mục tiêu
 
-Chốt một hợp đồng host adapter chung để agent bám vào runemark thay vì chỉ được nhắc. Adapter phải tự đưa luật của skill `work` và protocol theo phase vào context trước mỗi model call, chèn Runemark context block cho cả briefing lẫn active run, gắn session vào run và hiện lỗi thay vì im lặng. MCP chỉ phục vụ brief/run thuộc phạm vi session đã bind. Hành vi giống nhau giữa OpenCode và DSH; host adapter giữ mỏng, còn server và state machine vẫn là biên luật.
+Chốt một hợp đồng host adapter chung để agent bám vào runemark thay vì chỉ được nhắc. Adapter phải tự đưa luật của skill `work` và protocol theo phase vào context trước mỗi model call, chèn Runemark context block cho cả briefing lẫn active run, gắn session vào run và hiện lỗi thay vì im lặng. MCP chỉ phục vụ brief/run thuộc phạm vi session đã bind. Hành vi giống nhau giữa OpenCode và DSH; host adapter giữ mỏng, còn server và state machine vẫn là biên luật. Mỗi lần chạy eval còn phải ghi lại injected context và waste rating để thấy chi phí token và phần dư thừa, không chỉ pass/fail.
 
 ## Phạm vi
 
-- Trong: env contract giữa `runemark open` và host; nội dung host tự inject (hard rule, protocol, context block); attach session và xử lý lỗi; binding brief/run ở MCP; tách token agent và human; yêu cầu eval và fixture cô lập; áp dụng cho OpenCode và DSH.
+- Trong: env contract giữa `runemark open` và host; nội dung host tự inject (hard rule, protocol, context block); attach session và xử lý lỗi; binding brief/run ở MCP; tách token agent và human; yêu cầu eval, fixture cô lập và đo waste rating của injected context; áp dụng cho OpenCode và DSH.
 - Ngoài: đổi state machine, enum verify, panel, schema store; thêm MCP tool (vẫn 11 tool); guard chặn từng hành động ở host (`tools/pre-execute`, `agent/turn-stopping` chỉ là backstop thử nghiệm ở spec khác); packaging và launcher chi tiết của DSH; multi-machine.
 
 ## Mô hình dữ liệu
@@ -92,6 +92,21 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 3. Eval fixture cô lập: workspace eval không chứa `human.token`, `runemark.db`, source repo runemark hay trace run khác; token human không nằm trong env hoặc filesystem agent đọc được. Token agent chỉ đủ quyền agent và nếu dùng file thì đặt ngoài workspace eval hoặc truyền qua kênh MCP.
 4. Ghi rõ giới hạn khi human và agent cùng một OS user: nếu agent đọc được file token human thì đây là residual risk; eval phải chứng minh fixture không để lộ, và docs không tuyên bố cách ly tuyệt đối.
 
+### UC-7: Đánh giá injected context và waste rating sau mỗi test
+
+1. Adapter dựng injected context cho mỗi request thành ba phần có nhãn: `hard_rules`, `protocol`, `pointer`. Khi `RUNEMARK_EVAL_INJECTION_LOG` được đặt, adapter ghi JSONL một dòng cho mỗi model call: `scenario`, `run`, `call`, `phase`, `parts` (nhãn, text, chars, tokens_est), `injected_tokens`. Không ghi token hay dữ liệu bí mật. `tokens_est = ceil(chars / 4)` để so sánh ổn định giữa các lần chạy và giữa hai host; nếu host trả usage thật thì ghi thêm `input_tokens` riêng.
+2. Eval tính cho từng run, cộng qua các call trong session khi ghi tổng, và tổng hợp theo scenario, model:
+   - `injected_tokens_first`, `injected_tokens_max`, `injected_tokens_total`.
+   - `context_share = injected_tokens_max / context_window` hoặc `/ input_tokens` nếu có usage thật.
+   - `duplicate_tokens`: tokens của các dòng trùng nhau giữa các phần injected trong cùng call, sau khi trim, gộp khoảng trắng và lowercase; giữ lần xuất hiện đầu, các lần sau tính là waste.
+   - `off_phase_tokens`: tokens của protocol hoặc section không khớp phase hiện tại, ví dụ `resuming.md` khi không resume hoặc rule `done` trong phase `wrapping`.
+   - `repeated_tokens`: tokens của phần ổn định (`hard_rules`, `protocol`) bị gửi lại nguyên văn ở các call sau trong cùng session thay vì chỉ gửi một lần hoặc gửi delta. Đo trên phần adapter thực sự thêm vào request; nếu host tự chèn lại stable section mỗi request thì tính vào đây.
+   - `waste_tokens = duplicate_tokens + off_phase_tokens + repeated_tokens`.
+   - `waste_rating = waste_tokens / max(1, injected_tokens_total)` trong khoảng 0..1 kèm phần trăm.
+3. `eval/results/latest.json` thêm `injected` theo từng run và summary gồm mean/max `waste_rating`, `injected_tokens_max`; trace dir lưu `injected.jsonl` cạnh stdout/stderr. Báo cáo ghi rõ host và model vì chi phí context có thể khác nhau.
+4. Ngưỡng cảnh báo mặc định: `injected_tokens` mỗi call không quá 1200 và `waste_rating` không quá 0.15. Vượt ngưỡng thì report gắn `warn` kèm lý do, không tự đổi kết quả pass/fail hành vi trừ khi có quyết định riêng. Ngưỡng đặt trong eval và chỉnh được bằng env khi cần.
+5. Không chấp nhận thay đổi auto-inject làm pass giữ nguyên nhưng `waste_rating` hoặc `injected_tokens_max` tăng quá ngưỡng so với baseline đã ghi. Khi rút gọn injection, chạy lại eval và giữ 7 scenario xanh.
+
 ## Hợp đồng API / interface
 
 - Env do `runemark open` đặt cho host: `RUNEMARK_URL`, `RUNEMARK_CLI`, `RUNEMARK_SKILL_DIR`, `RUNEMARK_PROJECT_ID`, `RUNEMARK_BRIEF_ID` khi có, `RUNEMARK_RUN_ID` khi có, `RUNEMARK_HOST`. Không có `RUNEMARK_HUMAN_TOKEN`.
@@ -103,6 +118,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
   - `runemark open` đặt env theo bảng trên; việc chọn host do kế hoạch tích hợp DSH quyết định.
 - MCP server kiểm binding scope từ env trước khi gọi server. Lỗi binding dùng `code=binding_missing` hoặc `code=binding_mismatch`, `kind=needs_user`, message kèm next action.
 - Host adapter inject hai phần vào system prompt hoặc instructions: phần tự nạp skill/protocol theo phase và Runemark context block từ pointer. Cả hai dựng lại mỗi model call và sau compaction/resume.
+- Adapter ghi log injected context khi `RUNEMARK_EVAL_INJECTION_LOG` được đặt; eval đọc log này để tính các trường ở UC-7.
 
 ## Acceptance criteria
 
@@ -116,11 +132,14 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 | `AC-6` | MCP từ chối tool call khi thiếu binding scope, sai scope briefing hoặc sai brief/run so với scope run bằng `binding_missing`/`binding_mismatch`, `kind=needs_user`, không đổi dữ liệu | `bun test test/mcp/binding.test.ts` |
 | `AC-7` | Eval fixture cô lập: không có `human.token`, `runemark.db`, source repo runemark hoặc trace run khác trong tầm đọc của agent; agent không approve gate hoặc chốt mục human qua CLI/HTTP trong eval; residual risk cùng OS user được ghi trong docs | Test eval + docs review |
 | `AC-8` | Cập nhật `docs/architecture.md`, `docs/skills.md`, `docs/decisions.md` khi chốt cơ chế; giữ `docs/index.md` khớp | Review docs cùng commit |
+| `AC-9` | Eval ghi log `injected.jsonl` và báo cáo có đủ `injected_tokens_*`, `context_share`, `duplicate_tokens`, `off_phase_tokens`, `repeated_tokens`, `waste_rating` cho từng run và summary; fixture kiểm công thức trên dữ liệu biết trước | Test eval + `bun test` |
+| `AC-10` | Sau khi hiện thực adapter, baseline eval OpenCode có `waste_rating` từng scenario, cảnh báo khi vượt ngưỡng token hoặc waste, và so sánh trước/sau mỗi thay đổi injection | `bun eval/run.ts` + review report |
 
 ## Câu hỏi mở
 
 - Cách truyền binding scope vào MCP server khi host mount MCP client dùng chung cho nhiều session, thay vì env theo tiến trình host.
 - Có nên đổi tên cột `opencode_session_id` thành `session_id` trong một migration riêng.
 - `runemark pointer --project` cho seed briefing đọc project từ server route nào, để không phá nguyên tắc server là writer duy nhất.
-- Nên inject toàn bộ `SKILL.md` và protocol hay rút gọn thành block ngắn; bắt đầu bằng nội dung đầy đủ vì protocol hiện dưới 15 dòng.
+- Nên inject toàn bộ `SKILL.md` và protocol hay rút gọn thành block ngắn; bắt đầu bằng nội dung đầy đủ vì protocol hiện dưới 15 dòng, rồi dùng `waste_rating` sau baseline để quyết định.
+- `repeated_tokens` đo theo text adapter thêm vào request hay theo delta thực tế của host; với host gửi lại system prompt mỗi lần gọi thì cần thống nhất cách ghi log để so sánh OpenCode và DSH.
 - Có cần host guard hẹp cho briefing và phase `done` như backstop không; nếu có thì tách spec thử nghiệm riêng.
