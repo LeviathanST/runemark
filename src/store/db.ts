@@ -265,6 +265,27 @@ CREATE INDEX idx_briefs_project ON briefs(project_id);
       db.exec("ALTER TABLE journal_anchors ADD COLUMN excerpt_line INTEGER;");
     },
   },
+  {
+    version: 8,
+    up: (db) => {
+      db.exec("ALTER TABLE briefs ADD COLUMN submitted_at TEXT;");
+      db.exec(`
+CREATE TABLE agent_sessions (
+  session_key TEXT PRIMARY KEY,
+  session_id TEXT,
+  host_ref TEXT NOT NULL,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  brief_id TEXT REFERENCES briefs(id) ON DELETE CASCADE,
+  attached_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  UNIQUE (host_ref, session_id)
+);
+
+CREATE INDEX idx_agent_sessions_brief ON agent_sessions(brief_id);
+CREATE INDEX idx_agent_sessions_last_seen ON agent_sessions(last_seen_at);
+`);
+    },
+  },
 ];
 
 export function migrate(db: Database, list: Migration[] = migrations): void {

@@ -143,7 +143,7 @@ describe("eval isolation", () => {
       });
       const body = (await response.json()) as { code: number; stderr: string };
       expect(body.code).toBe(1);
-      expect(body.stderr).toContain("only allows attach and pointer");
+      expect(body.stderr).toContain("only allows attach, pointer, context and session");
     } finally {
       bridge.close();
     }

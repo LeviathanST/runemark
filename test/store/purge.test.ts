@@ -3,10 +3,12 @@ import { setup } from "../helpers.ts";
 import {
   addJournal,
   attachSession,
+  createAgentSession,
   createBrief,
   createRun,
   createVerifyItem,
   getBrief,
+  getAgentSessionByKey,
   getRun,
   listJournalByBrief,
   listVerifyByBrief,
@@ -36,6 +38,7 @@ describe("purge", () => {
       rejected: "B",
     });
     createVerifyItem(db, { briefId: brief.id, code: "V1", group: "agent", text: "works" });
+    createAgentSession(db, { sessionKey: "ses-key-1", hostRef: "test", projectId: project.id, briefId: brief.id });
 
     const otherRun = createRun(db, { briefId: other.id, attempt: 1, briefSnapshot: "{}" });
     addJournal(db, {
@@ -55,6 +58,7 @@ describe("purge", () => {
     expect(getRun(db, run.id)).toBeNull();
     expect(listJournalByBrief(db, brief.id)).toHaveLength(0);
     expect(listVerifyByBrief(db, brief.id)).toHaveLength(0);
+    expect(getAgentSessionByKey(db, "ses-key-1")).toBeNull();
 
     expect(getBrief(db, other.id)).not.toBeNull();
     expect(getRun(db, otherRun.id)).not.toBeNull();
