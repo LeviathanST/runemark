@@ -145,7 +145,7 @@ Trước khi đi vào từng giai đoạn, đây là các lớp agent có thể 
 - Trước mỗi model call, plugin gọi `context --key <key> --session <sessionID> --run <runId>`, cập nhật `last_seen_at` và inject hard rules của `SKILL.md`, protocol theo phase, và Runemark context block. Block đầu tiên thường có `Phase: executing.` hoặc `wrapping` nếu brief không còn mục nào mở, `Brief <slug> (briefId: <id>); run <attempt> (runId: <id>)`, `Protocol: protocols/...`, `Open verify: ...` hoặc `Verify: all items final.`, và `Next: ...` suy từ state.
 - MCP tool và skill `work` như mô tả ở trên.
 
-**Lỗi hiển thị rõ:** nếu `session attach`, `attach --run` hoặc lấy context lỗi, plugin inject `Runemark attach failed: <message>...` hoặc `Runemark pointer failed: <message>...` và bảo agent không dùng tool runemark, báo human. Plugin thử lại ở model call sau.
+**Lỗi hiển thị rõ:** nếu `session attach`, `attach --run` hoặc lấy context lỗi, plugin inject `Runemark attach failed: <message>...` hoặc `Runemark pointer failed: <message>...` và bảo agent không dùng tool runemark, báo human. Plugin thử lại ở model call sau, đồng thời ghi event `attach_ok`/`attach_error`/`context_ok`/`context_error` vào adapter event log chung `adapter-events.jsonl` (không chứa token). `runemark doctor` đọc event cuối để báo lỗi runtime, kiểm `context-build` và `pointer-api` bằng agent token; các check riêng của OpenCode chỉ chạy khi thêm `--host opencode`.
 
 ### 4. Executing
 

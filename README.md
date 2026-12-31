@@ -18,6 +18,8 @@ runemark doctor
 
 `setup` is idempotent. It creates human and agent tokens with mode 0600, links the `work` skill and OpenCode plugin, adds the global `AGENTS.md` trigger, registers MCP `runemark`, and installs the `runemark.service` user service. Use `--dry-run`, `--no-service`, or `--no-opencode` to inspect or skip parts. In a terminal, `setup` and `doctor` render an OpenTUI screen; use `--plain` or `--json` for scripts.
 
+`runemark doctor` runs host-neutral core checks for the database, tokens, server, injected context build, pointer API, service file and adapter runtime events. Add `--host opencode` to also check the OpenCode skill, plugin, AGENTS trigger and MCP config.
+
 ## Use
 
 Run from a repository:
@@ -43,7 +45,7 @@ The `runemark mcp` command is the stdio MCP server configured in OpenCode. It re
 |---|---|
 | `runemark setup` | Install tokens, OpenCode integration, MCP config and user service |
 | `runemark open [--brief <slug\|id>] [--project <name\|id>] [--takeover] [seed]` | Resolve the project, pick a brief or seed, resume its old host session or start a new one, and run |
-| `runemark doctor` | Check database, tokens, server, OpenCode integration and service |
+| `runemark doctor [--host <host>]` | Check core health; add host integration checks with `--host` |
 | `runemark serve` | Run the HTTP server and panel |
 | `runemark mcp` | Run the stdio MCP server |
 | `runemark brief`, `runemark run`, `runemark verify`, `runemark wrap` | Human store operations |
