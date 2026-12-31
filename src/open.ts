@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { basename, resolve } from "node:path";
+import { removeOpencodeBinding, writeOpencodeBinding } from "./opencode-binding.ts";
 import { pickOption, promptLine, type PickerIO } from "./picker.ts";
-import { humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.ts";
+import { agentTokenPath, humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.ts";
 
 export type OpenOptions = {
   cwd?: string;
@@ -82,6 +83,29 @@ async function request<T>(
 
 function defaultBinPath(): string {
   return resolve(import.meta.dir, "..", "bin/runemark");
+}
+
+function createOpencodeSession(opencode: string, cwd: string, env: Record<string, string>): string {
+  let stdout = "";
+  try {
+    stdout = execFileSync(
+      opencode,
+      ["api", "post", "/api/session", "-d", JSON.stringify({ location: { directory: cwd } })],
+      { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`cannot create OpenCode session: ${message}`);
+  }
+  let parsed: { data?: { id?: unknown } };
+  try {
+    parsed = JSON.parse(stdout.trim()) as { data?: { id?: unknown } };
+  } catch {
+    throw new Error(`cannot parse OpenCode session response: ${stdout.trim().slice(0, 200)}`);
+  }
+  const id = parsed.data?.id;
+  if (typeof id !== "string" || !id) throw new Error("OpenCode session response did not include an id");
+  return id;
 }
 
 function briefOptionLabel(brief: OpenOptionBrief): string {
@@ -345,19 +369,26 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
   };
   if (briefId) env.RUNEMARK_BRIEF_ID = briefId;
   if (runId) env.RUNEMARK_RUN_ID = runId;
+  let bindingFile: string | null = null;
   try {
     const hostName = host.trim() || "opencode";
     if (hostName !== "opencode") {
       throw new Error(`Unsupported host "${hostName}": only opencode can be reopened for now`);
     }
     const opencode = options.opencodeBin ?? process.env.RUNEMARK_OPENCODE_BIN ?? "opencode";
-    const args = [
-      "--standalone",
-      ...(resume ? ["--session", resume.sessionId] : []),
-      "--prompt",
-      prompt,
-    ];
-    const child = Bun.spawn([opencode, ...args], {
+    const opencodeSessionId = resume?.sessionId ?? createOpencodeSession(opencode, cwd, env);
+    bindingFile = writeOpencodeBinding(opencodeSessionId, {
+      url: base,
+      tokenFile: agentTokenPath(),
+      cli: env.RUNEMARK_CLI,
+      skillDir: env.RUNEMARK_SKILL_DIR,
+      sessionKey: reserved.sessionKey,
+      hostRef: hostName,
+      briefId,
+      runId,
+      projectId: project!.id,
+    });
+    const child = Bun.spawn([opencode, "--session", opencodeSessionId, "--prompt", prompt], {
       cwd,
       env,
       stdin: "inherit",
@@ -367,6 +398,7 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
     const code = await child.exited;
     if (code !== 0) process.exitCode = code;
   } finally {
+    if (bindingFile) removeOpencodeBinding(bindingFile);
     await request(base, humanToken, "/api/sessions/release", "POST", { key: reserved.sessionKey }).catch(() => {});
   }
 

@@ -67,7 +67,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
    - `RUNEMARK_SESSION_KEY` khoá session vừa reserve.
    - Token: host adapter và MCP dùng agent token; không truyền human token. Không ghi token vào prompt, context block hay log.
 4. Prompt đầu giữ nguyên: briefing prompt cho draft/seed, `Continue the active run.` cho ready run.
-5. Nếu `resume` khác null, lệnh spawn host cũ với session id cũ (`opencode --standalone --session <sessionId> --prompt <prompt>`), đặt `RUNEMARK_HOST` theo `resume.hostRef`, và in `runemark: resuming session <sessionId> (host <hostRef>)`. Nếu `resume` null, spawn host mới không truyền cờ session (`opencode --standalone --prompt <prompt>`). `--standalone` bảo đảm plugin OpenCode chạy trong private server nhận được env `RUNEMARK_*` của session thay vì background server không có env đó.
+5. Nếu `resume` khác null, lệnh dùng session id cũ; nếu `resume` null, lệnh tạo session OpenCode mới qua `opencode api post /api/session` với `location.directory` bằng `cwd`. Trước khi spawn, lệnh ghi binding file quyền 0600 tại `RUNEMARK_BINDING_DIR` (mặc định `~/.local/share/runemark/bindings`), tên `<encodeURIComponent(sessionId)>.json`, gồm `url`, `tokenFile` (đường dẫn file agent token, không chứa token), `cli`, `skillDir`, `sessionKey`, `hostRef`, `briefId`, `runId`, `projectId`. Sau đó lệnh spawn `opencode --session <sessionId> --prompt <prompt>` trên OpenCode server dùng chung, không dùng `--standalone`. Nếu `resume` khác null, lệnh in `runemark: resuming session <sessionId> (host <hostRef>)`. Binding file bị xóa sau khi host process con thoát.
 6. Session mở bình thường, không qua `runemark open`, không có các env trên; adapter không inject Runemark context block và MCP từ chối tool call theo UC-5.
 7. Sau khi host process con thoát, lệnh gọi `POST /api/sessions/release` để trả claim về trạng thái không live.
 
@@ -122,13 +122,14 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 
 ### UC-4: Attach session, cập nhật lease và lỗi phải hiện rõ
 
-1. Ở prompt đầu tiên, plugin gọi `runemark session attach --key <sessionKey> --session <host session id> --host-ref <host>` bằng agent token để gắn `session_id` vào row `agent_sessions`, idempotent. Với active run, plugin vẫn gọi `runemark attach --run <runId> --session <host session id> --host-ref <host>` để ghi `run_sessions` và journal `session_attached` hoặc `session_resumed`.
-2. Trước mỗi model call, plugin gọi `runemark context --key <sessionKey> --session <host session id> [--run <runId>]`; server cập nhật `last_seen_at` và trả context block.
-3. Nếu attach hoặc context lỗi, adapter thử lại ở model call sau và inject cảnh báo vào context block:
+1. Plugin resolve binding của `sessionID` từ binding file trước, fallback env `RUNEMARK_SESSION_KEY`/`RUNEMARK_RUN_ID` cho adapter chạy độc lập như eval. Cùng session id có binding mới thì plugin gọi attach lại theo binding mới thay vì cache session id.
+2. Ở prompt đầu tiên của binding, plugin gọi `runemark session attach --key <sessionKey> --session <host session id> --host-ref <host>` bằng agent token (lấy từ `tokenFile` nếu có) để gắn `session_id` vào row `agent_sessions`, idempotent. Với active run, plugin vẫn gọi `runemark attach --run <runId> --session <host session id> --host-ref <host>` để ghi `run_sessions` và journal `session_attached` hoặc `session_resumed`.
+3. Trước mỗi model call, plugin gọi `runemark context --key <sessionKey> --session <host session id> [--run <runId>]` với `RUNEMARK_URL`, agent token và `RUNEMARK_SKILL_DIR` lấy từ binding; server cập nhật `last_seen_at` và trả context block.
+4. Nếu attach hoặc context lỗi, adapter thử lại ở model call sau và inject cảnh báo vào context block:
    `Runemark attach failed: <message>. Do not use runemark tools; report to the human.`
    hoặc
    `Runemark pointer failed: <message>. Do not use runemark tools; report to the human.`
-4. Lỗi attach/context được ghi log của host adapter; `runemark doctor` kiểm tra được cấu hình host và server. Session chưa attach thành công không được coi là đã bind.
+5. Lỗi attach/context được ghi log của host adapter; `runemark doctor` kiểm tra được cấu hình host và server. Session chưa attach thành công không được coi là đã bind.
 
 ### UC-5: Binding ở MCP
 
@@ -186,6 +187,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
   - `POST /api/sessions/context`: body `{ key, sessionId, runId? }`, agent token; cập nhật lease và trả pointer/context data (phase, changed, pointer, briefId, runId).
   - `POST /api/sessions/release`: body `{ key }`, human token; giải phóng claim của session vừa thoát để mở lại cùng brief ngay mà không cần chờ lease.
   - `GET /api/projects/:projectId/open-options`: dùng bởi picker của `runemark open`; trả danh sách brief kèm `reviewState`, active run, session live đang giữ brief và `resume` target. Chi tiết thuộc [open-selection.md](open-selection.md).
+- Binding OpenCode: `runemark open` tạo session mới qua `opencode api post /api/session` với `{ location: { directory } }`, ghi file `0600` `<bindingDir>/<encodeURIComponent(sessionId)>.json` chứa `url`, `tokenFile`, `cli`, `skillDir`, `sessionKey`, `hostRef`, `briefId`, `runId`, `projectId`, spawn `opencode --session <sessionId> --prompt <prompt>` trên server dùng chung, xóa binding sau khi host thoát. Plugin đọc binding file theo `sessionID` trong hook `prompt`/`context`, fallback env khi không có file. `RUNEMARK_BINDING_DIR` đổi thư mục binding; mặc định `~/.local/share/runemark/bindings`.
 - Error mới: `brief_busy`, `session_invalid`, `session_expired` đều `kind=needs_user` với message nêu session/brief liên quan.
 - MCP server kiểm binding scope từ env trước khi gọi server. Lỗi binding dùng `code=binding_missing` hoặc `code=binding_mismatch`, `kind=needs_user`, message kèm next action.
 - Host adapter inject hai phần vào system prompt hoặc instructions: phần tự nạp skill/protocol theo phase và Runemark context block từ pointer. Cả hai dựng lại mỗi model call và sau compaction/resume.
@@ -209,7 +211,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 | `AC-12` | Draft tạo bởi `brief_create` được claim atomic vào session ở lần `context` kế tiếp; claim thất bại hoặc mơ hồ thì pointer không bind brief và yêu cầu human chọn rõ; hai session không cùng giữ một brief live | `bun test test/session.test.ts` |
 | `AC-13` | Pointer wrapping dùng dry-run wrap issues: không issue mới kêu gọi `wrap_request`; có `needs_user` hoặc locked thì kêu gọi human và không giục wrap; chỉ `self_fixable` thì yêu cầu bổ sung evidence; `journal_empty` thì hướng dẫn `journal_add` hoặc human `declareEmpty` | `bun test test/pointer.test.ts` |
 | `AC-14` | `brief_submit` ghi `submitted_at`; `approveBrief` bảo đảm `submitted_at` khác null; sửa brief hoặc verify sau submit/duyệt làm review state thành `changed`; migration lên schema version 9 có `submitted_at` và bảng `agent_sessions` | `bun test test/state/brief-submit.test.ts` và `bun test test/store/migrations.test.ts` |
-| `AC-15` | Brief có session cũ được resume trên host cũ bằng `--session`, row `agent_sessions` được reuse không vi phạm unique, run mới ghi host cũ, và `--takeover` trên session live tạo session mới | `bun test test/session.test.ts` và `bun test test/cli/open.test.ts` |
+| `AC-15` | Brief có session cũ được resume trên host cũ bằng `--session`, session mới được tạo qua OpenCode API và có binding file keyed theo session id, binding bị xóa khi host thoát, row `agent_sessions` được reuse không vi phạm unique, run mới ghi host cũ, và `--takeover` trên session live tạo session mới | `bun test test/session.test.ts` và `bun test test/cli/open.test.ts` |
 
 ## Câu hỏi mở
 
