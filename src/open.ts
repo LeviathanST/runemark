@@ -1,6 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { basename, resolve } from "node:path";
 import { removeOpencodeBinding, writeOpencodeBinding } from "./opencode-binding.ts";
+import {
+  buildOpenPickerChoices,
+  type OpenPickerBrief,
+} from "./open-picker-model.ts";
 import { pickOption, promptLine, type PickerIO } from "./picker.ts";
 import { agentTokenPath, humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.ts";
 
@@ -37,16 +41,7 @@ type Brief = {
   updatedAt: string;
 };
 type Run = { id: string; briefId: string; wrappedAt: string | null; attempt?: number };
-type OpenOptionBrief = {
-  id: string;
-  slug: string;
-  status: string;
-  reviewState: "new" | "submitted" | "changed" | null;
-  activeRun: { id: string; attempt: number } | null;
-  claim: { live: boolean; sessionId: string | null; hostRef: string; lastSeenAt: string } | null;
-  resume?: { sessionId: string; hostRef: string } | null;
-};
-type PickChoice = { kind: "brief"; briefId: string } | { kind: "new" };
+type PickChoice = { kind: "brief"; briefId: string } | { kind: "new"; seed?: string };
 
 function gitValue(cwd: string, args: string[]): string | null {
   try {
@@ -106,18 +101,6 @@ function createOpencodeSession(opencode: string, cwd: string, env: Record<string
   const id = parsed.data?.id;
   if (typeof id !== "string" || !id) throw new Error("OpenCode session response did not include an id");
   return id;
-}
-
-function briefOptionLabel(brief: OpenOptionBrief): string {
-  const state = brief.status === "draft" ? `draft (${brief.reviewState ?? "new"})` : brief.status;
-  const run = brief.activeRun ? `, active run #${brief.activeRun.attempt}` : "";
-  const claim = brief.claim?.live
-    ? `, busy ${brief.claim.sessionId ?? "pending"} (${brief.claim.hostRef})`
-    : "";
-  const resume = brief.resume
-    ? `, resume ${brief.resume.hostRef} ${brief.resume.sessionId.slice(0, 8)}`
-    : "";
-  return `${brief.slug} [${state}${run}${claim}${resume}]`;
 }
 
 async function fetchBriefsWithRuns(
@@ -224,36 +207,47 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
   const pickerIO = options.pickerIO;
 
   if (!seed && !briefArg && interactive) {
-    const choices: { label: string; value: PickChoice; disabled?: boolean; reason?: string }[] = [];
+    let briefs: OpenPickerBrief[] = [];
     if (project) {
-      const data = await request<{ project: Project; briefs: OpenOptionBrief[] }>(
+      const data = await request<{ project: Project; briefs: OpenPickerBrief[] }>(
         base,
         humanToken,
         `/api/projects/${encodeURIComponent(project.id)}/open-options`,
       );
-      for (const brief of data.briefs) {
-        const disabled = Boolean(brief.claim?.live) && !options.takeover;
-        choices.push({
-          label: briefOptionLabel(brief),
-          value: { kind: "brief", briefId: brief.id },
-          disabled,
-          reason: disabled
-            ? `Brief ${brief.slug} is busy with another live session; pass --takeover to override.`
-            : undefined,
-        });
-      }
+      briefs = data.briefs;
     }
-    choices.push({ label: "[+] New brief", value: { kind: "new" } });
-    const picked = await pickOption(choices, pickerIO);
+    const choices = buildOpenPickerChoices(briefs, { takeover: Boolean(options.takeover) });
+    let picked: PickChoice | null = null;
+    if (pickerIO) {
+      const selected = await pickOption(
+        choices.map((choice) => ({
+          label: choice.plainLabel,
+          value: choice.kind === "new" ? ({ kind: "new" } as PickChoice) : ({ kind: "brief", briefId: choice.briefId! } as PickChoice),
+          disabled: choice.disabled,
+          reason: choice.disabled ? choice.reason : undefined,
+        })),
+        pickerIO,
+      );
+      if (selected?.kind === "new") {
+        const answer = await promptLine("Seed: ", pickerIO);
+        if (answer) picked = { kind: "new", seed: answer };
+      } else if (selected) {
+        picked = selected;
+      }
+    } else {
+      const { pickOpenTui } = await import("./open-tui.ts");
+      const selected = await pickOpenTui({
+        projectName: project?.name ?? project?.id,
+        choices,
+      });
+      if (selected?.kind === "new") picked = { kind: "new", seed: selected.seed };
+      else if (selected?.kind === "brief") picked = { kind: "brief", briefId: selected.briefId };
+    }
     if (!picked) {
       return { prompt: "", runId: null, projectId: project?.id ?? "", briefId: null, resumedSessionId: null };
     }
     if (picked.kind === "new") {
-      const answer = await promptLine("Seed: ", pickerIO);
-      if (!answer) {
-        return { prompt: "", runId: null, projectId: project?.id ?? "", briefId: null, resumedSessionId: null };
-      }
-      seed = answer;
+      seed = picked.seed ?? "";
     } else {
       briefId = picked.briefId;
     }

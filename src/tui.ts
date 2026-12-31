@@ -5,17 +5,20 @@ import {
   createCliRenderer,
 } from "@opentui/core";
 import type { DoctorResult, SetupAction, SetupResult } from "./install.ts";
+import { TUI_THEME } from "./tui-theme.ts";
 
 const COLORS = {
-  bg: "#0b1117",
-  panel: "#111a22",
-  border: "#25404a",
-  accent: "#29a1aa",
-  text: "#dce7ea",
-  dim: "#7b8c96",
-  ok: "#3fb950",
-  warn: "#d29922",
-  bad: "#f85149",
+  bg: TUI_THEME.bg,
+  panel: TUI_THEME.surface,
+  border: TUI_THEME.line,
+  borderStrong: TUI_THEME.lineStrong,
+  accent: TUI_THEME.accent,
+  info: TUI_THEME.info,
+  text: TUI_THEME.text,
+  dim: TUI_THEME.muted,
+  ok: TUI_THEME.success,
+  warn: TUI_THEME.warn,
+  bad: TUI_THEME.danger,
 };
 
 function statusIcon(status: SetupAction["status"]): string {
@@ -85,7 +88,7 @@ async function show(
       width: "100%",
       border: true,
       borderStyle: "rounded",
-      borderColor: COLORS.accent,
+      borderColor: COLORS.borderStrong,
       backgroundColor: COLORS.panel,
       paddingX: 1,
       flexDirection: "row",
@@ -159,7 +162,7 @@ export async function showSetupTui(result: SetupResult): Promise<void> {
       panel.add(
         new TextRenderable(renderer, {
           content: `panel  ${process.env.RUNEMARK_URL ?? "http://127.0.0.1:7878"}`,
-          fg: COLORS.accent,
+          fg: COLORS.info,
         }),
       );
       panel.add(

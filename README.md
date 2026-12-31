@@ -29,9 +29,11 @@ runemark open --brief <slug|id>
 runemark open --project <name|id> [--takeover]
 ```
 
-`runemark open` resolves the project from `--project`, the git remote or root commit, a unique project name, or a local path fallback. In a terminal with no `--brief`, seed or `--project`, it shows a picker of project briefs with review state, active run and live session markers plus `[+] New brief` before spawning `opencode`. `--takeover` opens a brief that already has a live session. Non-interactive invocations keep the previous automatic selection order.
+`runemark open` resolves the project from `--project`, the git remote or root commit, a unique project name, or a local path fallback. In a terminal with no `--brief`, seed or `--project`, it shows an OpenTUI picker in the panel theme with project briefs, review state, active run, resume target and live session markers plus `[+] New brief` before spawning `opencode`. `--takeover` opens a brief that already has a live session. Non-interactive invocations keep the previous automatic selection order.
 
 `open --brief <slug|id>` opens the chosen brief in the current project: a draft brief gets a briefing session, a ready brief gets a run (or continues its unwrapped run) and an OpenCode session with the Runemark context block. If the brief already has a stored host session, open resumes that session on its recorded host with OpenCode `--session` instead of starting a new one. `open <seed>` starts a new OpenCode briefing session with the project id and seed. Every run is opened by the human; agents cannot start one. The server and panel run at `http://127.0.0.1:7878` after setup.
+
+The CLI TUI covers terminal work (`open` picker, `setup`, `doctor`) and does not replace a dashboard. Use the web panel to monitor briefs, runs and the store.
 
 The `runemark mcp` command is the stdio MCP server configured in OpenCode. It reads the agent token and talks to the local HTTP server.
 
