@@ -1,6 +1,6 @@
 ---
 serve-purpose: Định nghĩa schema SQLite của store runemark để implement và test bám theo
-status: draft
+status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-14
 updated-on: 2026-12-30

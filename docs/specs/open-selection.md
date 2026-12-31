@@ -1,6 +1,6 @@
 ---
 serve-purpose: Luật chọn project, chọn brief của `runemark open`, picker trước khi spawn host và việc agent không mở được run
-status: draft
+status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-23
 updated-on: 2026-12-30

@@ -68,6 +68,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
    - Token: host adapter và MCP dùng agent token; không truyền human token. Không ghi token vào prompt, context block hay log.
 4. Prompt đầu giữ nguyên: briefing prompt cho draft/seed, `Continue the active run.` cho ready run.
 5. Session mở bình thường, không qua `runemark open`, không có các env trên; adapter không inject Runemark context block và MCP từ chối tool call theo UC-5.
+6. Sau khi host process con thoát, lệnh gọi `POST /api/sessions/release` để trả claim về trạng thái không live.
 
 ### UC-2: Host tự nạp skill và protocol theo phase
 
@@ -166,6 +167,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 3. `runemark context --key <sessionKey> --session <host session id> [--run <runId>]` (agent token): cập nhật `last_seen_at`; xác nhận `session_id` khớp; nếu row chưa có `brief_id` và project có draft brief chưa bị session live nào claim, tạo sau `attached_at` của row, server claim draft mới nhất một cách atomic vào `brief_id`. Nếu session đã có `brief_id` hoặc `--run` chỉ tới run hợp lệ thuộc brief, trả pointer tương ứng.
 4. Draft brief được tạo bởi `brief_create` ban đầu chưa có `brief_id` trong session; nó được claim ở lần `context` kế tiếp. Nếu nhiều draft mới cùng lúc và claim không rõ ràng, session giữ trạng thái chưa có brief và pointer yêu cầu human hoặc lệnh chọn brief rõ ràng.
 5. Session lease hết hạn thì không còn tính là live và có thể bị bỏ qua khi kiểm busy; row hết hạn được dọn khi reserve/attach/touch hoặc theo lần đọc options.
+6. Sau khi host process con thoát, `runemark open` gọi `POST /api/sessions/release` bằng human token cho `session_key` vừa reserve để đánh dấu session không còn live ngay, không phải chờ hết lease. Nếu `runemark open` hoặc host bị kill đột ngột, lease TTL là lưới đỡ.
 
 ## Hợp đồng API / interface
 
@@ -180,6 +182,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
   - `POST /api/sessions/reserve`: body `{ hostRef, projectId, briefId?, takeover? }`, human token; trả `{ sessionKey, session }`.
   - `POST /api/sessions/attach`: body `{ key, sessionId, hostRef? }`, agent token; trả session row.
   - `POST /api/sessions/context`: body `{ key, sessionId, runId? }`, agent token; cập nhật lease và trả pointer/context data (phase, changed, pointer, briefId, runId).
+  - `POST /api/sessions/release`: body `{ key }`, human token; giải phóng claim của session vừa thoát để mở lại cùng brief ngay mà không cần chờ lease.
   - `GET /api/projects/:projectId/open-options`: dùng bởi picker của `runemark open`; trả danh sách brief kèm `reviewState`, active run và session live đang giữ brief. Chi tiết thuộc [open-selection.md](open-selection.md).
 - Error mới: `brief_busy`, `session_invalid`, `session_expired` đều `kind=needs_user` với message nêu session/brief liên quan.
 - MCP server kiểm binding scope từ env trước khi gọi server. Lỗi binding dùng `code=binding_missing` hoặc `code=binding_mismatch`, `kind=needs_user`, message kèm next action.
@@ -200,7 +203,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 | `AC-8` | Cập nhật `docs/architecture.md`, `docs/skills.md`, `docs/decisions.md`, `docs/brief-lifecycle.md` khi chốt cơ chế; giữ các index docs khớp | Review docs cùng commit |
 | `AC-9` | Eval ghi log `injected.jsonl` và báo cáo có đủ `injected_tokens_*`, `context_share`, `duplicate_tokens`, `off_phase_tokens`, `repeated_tokens`, `waste_rating` cho từng run và summary; fixture kiểm công thức trên dữ liệu biết trước | Test eval + `bun test` |
 | `AC-10` | Sau khi hiện thực adapter, baseline eval OpenCode có `waste_rating` từng scenario, cảnh báo khi vượt ngưỡng token hoặc waste, và so sánh trước/sau mỗi thay đổi injection | `bun eval/run.ts` + review report |
-| `AC-11` | `POST /api/sessions/reserve` tạo `session_key`; `session attach` gắn `session_id` idempotent; `context` cập nhật `last_seen_at`; brief có session live khác trả `brief_busy`; `--takeover` giải phóng claim cũ; lease hết hạn thì session không còn live | `bun test test/session.test.ts` và `bun test test/store/schema.test.ts` |
+| `AC-11` | `POST /api/sessions/reserve` tạo `session_key`; `session attach` gắn `session_id` idempotent; `context` cập nhật `last_seen_at`; brief có session live khác trả `brief_busy`; `--takeover` giải phóng claim cũ; lease hết hạn hoặc `POST /api/sessions/release` thì session không còn live | `bun test test/session.test.ts` và `bun test test/store/schema.test.ts` |
 | `AC-12` | Draft tạo bởi `brief_create` được claim atomic vào session ở lần `context` kế tiếp; claim thất bại hoặc mơ hồ thì pointer không bind brief và yêu cầu human chọn rõ; hai session không cùng giữ một brief live | `bun test test/session.test.ts` |
 | `AC-13` | Pointer wrapping dùng dry-run wrap issues: không issue mới kêu gọi `wrap_request`; có `needs_user` hoặc locked thì kêu gọi human và không giục wrap; chỉ `self_fixable` thì yêu cầu bổ sung evidence; `journal_empty` thì hướng dẫn `journal_add` hoặc human `declareEmpty` | `bun test test/pointer.test.ts` |
 | `AC-14` | `brief_submit` ghi `submitted_at`; `approveBrief` bảo đảm `submitted_at` khác null; sửa brief hoặc verify sau submit/duyệt làm review state thành `changed`; migration lên schema version 8 có `submitted_at` và bảng `agent_sessions` | `bun test test/state/brief-submit.test.ts` và `bun test test/store/migrations.test.ts` |

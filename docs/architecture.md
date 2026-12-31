@@ -127,23 +127,23 @@ Phần người dùng (D27):
 
 Global `AGENTS.md` có một dòng trigger runemark: khi user nhắc runemark hoặc session có Runemark context block, agent load skill `work` trước khi hành động.
 
-Khi một lượt xảy ra trong run đã bind, plugin opencode chèn một Runemark context block vào instructions trước mỗi model call qua context hook. Block gồm:
+Khi một lượt xảy ra trong session đã bind với runemark, plugin OpenCode chèn hard rules của `SKILL.md`, protocol theo phase và Runemark context block vào instructions trước mỗi model call qua context hook. Block gồm:
 
-- Phase: `executing`, `waiting-human`, `wrapping`, `done`.
-- Brief slug, briefId, run attempt, runId.
-- Các mục verify còn mở hoặc trạng thái final.
-- Cảnh báo nếu brief hiện tại lệch snapshot lúc gate.
-- Skill và protocol cần đọc, cùng next action.
+- Phase: `briefing`, `executing`, `waiting-human`, `wrapping`, `done`.
+- Brief slug, briefId, run attempt, runId, hoặc project id khi session chưa có brief.
+- Với briefing: brief status và review state `new`, `submitted`, `changed` suy từ `submitted_at` và `updated_at`.
+- Với run: tối đa 5 mục verify còn mở kèm `itemId`, item đang khóa tách riêng, cảnh báo lệch snapshot lúc gate, wrap issues dry-run ở phase `wrapping`.
+- Next action suy từ state hiện tại; không lặp `brief_get` hay `run_get` mỗi lượt và không giục `wrap_request` khi server còn từ chối.
 
-Không chèn toàn bộ brief; agent đọc brief từ store qua MCP. Context block nằm ở tầng instructions nên không bị compaction cắt; prompt hook chỉ attach session một lần và dọn instruction entry cũ.
+Không chèn toàn bộ brief; agent đọc brief từ store qua MCP. Context block nằm ở tầng instructions nên không bị compaction cắt; prompt hook attach session qua `session_key` và run hiện có, đồng thời dọn instruction entry cũ.
 
 Cảnh báo lệch snapshot dùng câu hiện tại `Brief changed after gate: escalate material changes to the human before continuing.` khi brief hiện tại khác snapshot lúc gate; chi tiết thay đổi từng field chưa có trong context block.
 
 Journal không được chèn mặc định. Nhắc journal theo refs khi agent chạm file là tầng sau theo D33, chưa có trong code hiện tại.
 
-Ngoài run đã bind, plugin không chèn block; agent briefing dựa vào dòng trigger trong `AGENTS.md` và seed user nhắc runemark. Session-run binding ở MCP chưa được enforce trong code hiện tại.
+Ngoài session hay run đã bind, plugin không chèn block. Lỗi attach hoặc context được inject thành cảnh báo rõ thay vì bỏ qua im lặng. Session-run binding ở MCP chưa được enforce trong code hiện tại.
 
-Phía agent, hard rule nằm trong tool description và câu lỗi; skill đọc theo phase.
+Phía agent, hard rule nằm trong tool description, câu lỗi và phần tự nạp từ skill; protocol đọc theo phase.
 
 ### B3. Non-goals
 
