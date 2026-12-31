@@ -17,7 +17,7 @@ related-docs:
 
 ## Mục tiêu
 
-`runemark open` là đường human mở session làm việc với runemark từ terminal. Lệnh tự resolve project, hiện TUI picker các brief hiện có cùng `[+] New brief` trước khi spawn host, reserve session, mở lại session/host cũ nếu brief đã có, và gắn session vào brief/run để host adapter inject Runemark context block. Lệnh cũng là đường duy nhất để mở run cho agent. Chọn nhầm brief, để hai session cùng chạy một brief, hoặc để agent tự gọi `run_start` làm run chạy mà session không được attach và không có context block.
+`runemark open` là đường human mở session làm việc với runemark từ terminal. Lệnh tự resolve project, hiện TUI picker các brief hiện có cùng `[+] New brief` trước khi spawn host, reserve session, mở lại session/host cũ nếu brief đã có, và gắn session vào brief/run để host adapter inject Runemark context block. Lệnh cũng là đường duy nhất để mở run cho agent. Chọn nhầm brief, để hai session cùng chạy một brief, hoặc để agent tự gọi `run_start` làm run chạy mà session không được attach và không có context block. TUI này chỉ phục vụ thao tác liên quan terminal; muốn monitor trạng thái, xem brief/run hoặc cần dashboard thì dùng panel web.
 
 ## Phạm vi
 
