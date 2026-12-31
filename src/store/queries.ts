@@ -500,14 +500,21 @@ function mapAgentSession(row: AgentSessionRow): AgentSession {
 
 export function createAgentSession(
   db: Database,
-  input: { sessionKey: string; hostRef: string; projectId: string; briefId: string | null; attachedAt?: string },
+  input: {
+    sessionKey: string;
+    sessionId?: string | null;
+    hostRef: string;
+    projectId: string;
+    briefId: string | null;
+    attachedAt?: string;
+  },
 ): AgentSession {
   const at = input.attachedAt ?? now();
   db.query(
     `INSERT INTO agent_sessions
       (session_key, session_id, host_ref, project_id, brief_id, attached_at, last_seen_at)
-     VALUES (?, NULL, ?, ?, ?, ?, ?)`,
-  ).run(input.sessionKey, input.hostRef, input.projectId, input.briefId, at, at);
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(input.sessionKey, input.sessionId ?? null, input.hostRef, input.projectId, input.briefId, at, at);
   return getAgentSessionByKey(db, input.sessionKey)!;
 }
 
@@ -516,17 +523,33 @@ export function getAgentSessionByKey(db: Database, key: string): AgentSession | 
   return row ? mapAgentSession(row) : null;
 }
 
+export function findAgentSessionByHostSession(
+  db: Database,
+  hostRef: string,
+  sessionId: string,
+): AgentSession | null {
+  const row = db
+    .query("SELECT * FROM agent_sessions WHERE host_ref = ? AND session_id = ?")
+    .get(hostRef, sessionId) as AgentSessionRow | null;
+  return row ? mapAgentSession(row) : null;
+}
+
 export function updateAgentSession(
   db: Database,
   key: string,
-  patch: Partial<Pick<AgentSession, "sessionId" | "hostRef" | "briefId" | "lastSeenAt">>,
+  patch: Partial<Pick<AgentSession, "sessionId" | "hostRef" | "projectId" | "briefId" | "attachedAt" | "lastSeenAt">>,
 ): AgentSession | null {
   const columns: string[] = [];
   const values: (string | null)[] = [];
-  const fieldMap: Record<keyof Pick<AgentSession, "sessionId" | "hostRef" | "briefId" | "lastSeenAt">, string> = {
+  const fieldMap: Record<
+    keyof Pick<AgentSession, "sessionId" | "hostRef" | "projectId" | "briefId" | "attachedAt" | "lastSeenAt">,
+    string
+  > = {
     sessionId: "session_id",
     hostRef: "host_ref",
+    projectId: "project_id",
     briefId: "brief_id",
+    attachedAt: "attached_at",
     lastSeenAt: "last_seen_at",
   };
   for (const keyField of Object.keys(fieldMap) as (keyof typeof fieldMap)[]) {

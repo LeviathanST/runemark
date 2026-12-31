@@ -28,6 +28,7 @@ type OpenResult = {
 type Env = {
   repo: string;
   humanHeaders: Record<string, string>;
+  agentHeaders: Record<string, string>;
   project: { id: string };
   post: (path: string, headers: Record<string, string>, body: unknown) => Promise<Record<string, any>>;
   get: (path: string, headers: Record<string, string>) => Promise<Record<string, any>>;
@@ -69,8 +70,9 @@ async function withEnv(fn: (env: Env) => Promise<void>): Promise<void> {
   process.env.RUNEMARK_DB = dbPath;
   const started = startServer({ port: 0, tokenPath });
   const humanToken = readHumanToken(tokenPath)!;
-  ensureAgentToken(started.db);
+  const agentToken = ensureAgentToken(started.db);
   const humanHeaders = { authorization: `Bearer ${humanToken}`, "content-type": "application/json" };
+  const agentHeaders = { authorization: `Bearer ${agentToken}`, "content-type": "application/json" };
 
   const request = async (method: string, path: string, headers: Record<string, string>, body?: unknown) => {
     const response = await fetch(`${started.url}${path}`, {
@@ -111,7 +113,7 @@ async function withEnv(fn: (env: Env) => Promise<void>): Promise<void> {
   };
 
   try {
-    await fn({ repo, humanHeaders, project, post, get, open });
+    await fn({ repo, humanHeaders, agentHeaders, project, post, get, open });
   } finally {
     started.server.stop(true);
     started.db.close();
@@ -196,6 +198,106 @@ describe("runemark open brief selection", () => {
       expect(second.exit).toBe(0);
       expect(second.call?.runId).toBe(first.call?.runId);
       expect(second.call?.env.RUNEMARK_BRIEF_ID).toBe(brief.id);
+      const runsAfter = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
+      expect(runsAfter.runs.length).toBe(1);
+    });
+  });
+
+  it("resumes a saved draft briefing session on its recorded host", async () => {
+    await withEnv(async (env) => {
+      const brief = (
+        await env.post("/api/briefs", env.humanHeaders, {
+          projectId: env.project.id,
+          slug: "draft-resume",
+          task: "Resume draft",
+          why: "Check draft resume",
+        })
+      ).brief;
+      const reserved = await env.post("/api/sessions/reserve", env.humanHeaders, {
+        hostRef: "opencode",
+        projectId: env.project.id,
+        briefId: brief.id,
+      });
+      await env.post("/api/sessions/attach", env.agentHeaders, {
+        key: reserved.sessionKey,
+        sessionId: "ses_draft_old",
+        hostRef: "opencode",
+      });
+      await env.post("/api/sessions/release", env.humanHeaders, { key: reserved.sessionKey });
+
+      const result = await env.open(["--brief", brief.id]);
+      expect(result.exit).toBe(0);
+      expect(result.call?.argv.slice(0, 3)).toEqual(["--session", "ses_draft_old", "--prompt"]);
+      expect(result.call?.argv.join(" ")).toContain(`Runemark briefing for brief ${brief.id}`);
+      expect(result.call?.env.RUNEMARK_BRIEF_ID).toBe(brief.id);
+      expect(result.call?.env.RUNEMARK_HOST).toBe("opencode");
+      expect(result.call?.env.RUNEMARK_SESSION_KEY).toBe(reserved.sessionKey);
+      expect(result.stdout).toContain("runemark: resuming session ses_draft_old (host opencode)");
+      const runs = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
+      expect(runs.runs).toEqual([]);
+    });
+  });
+
+  it("resumes a briefing session when opening the first ready run", async () => {
+    await withEnv(async (env) => {
+      const brief = (
+        await env.post("/api/briefs", env.humanHeaders, {
+          projectId: env.project.id,
+          slug: "draft-to-run",
+          task: "Draft to run",
+          why: "Check phase change resume",
+        })
+      ).brief;
+      const reserved = await env.post("/api/sessions/reserve", env.humanHeaders, {
+        hostRef: "opencode",
+        projectId: env.project.id,
+        briefId: brief.id,
+      });
+      await env.post("/api/sessions/attach", env.agentHeaders, {
+        key: reserved.sessionKey,
+        sessionId: "ses_brief_to_run",
+        hostRef: "opencode",
+      });
+      await env.post("/api/sessions/release", env.humanHeaders, { key: reserved.sessionKey });
+      await env.post(`/api/briefs/${brief.id}/approve`, env.humanHeaders, {});
+
+      const result = await env.open(["--brief", brief.id]);
+      expect(result.exit).toBe(0);
+      expect(result.call?.runId).toBeTruthy();
+      expect(result.call?.argv.slice(0, 3)).toEqual(["--session", "ses_brief_to_run", "--prompt"]);
+      expect(result.call?.argv.join(" ")).toContain("Continue the active run.");
+      expect(result.call?.env.RUNEMARK_RUN_ID).toBe(result.call?.runId);
+      const runs = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
+      expect(runs.runs.length).toBe(1);
+    });
+  });
+
+  it("resumes the stored run session and keeps the active run", async () => {
+    await withEnv(async (env) => {
+      const brief = (
+        await env.post("/api/briefs", env.humanHeaders, {
+          projectId: env.project.id,
+          slug: "run-resume",
+          task: "Resume run",
+          why: "Check run resume",
+        })
+      ).brief;
+      await env.post(`/api/briefs/${brief.id}/approve`, env.humanHeaders, {});
+      const first = await env.open(["--brief", brief.id]);
+      const runId = first.call?.runId;
+      expect(runId).toBeTruthy();
+      const attached = await env.post(`/api/runs/${runId}/attach`, env.agentHeaders, {
+        sessionId: "ses_run_old",
+        hostRef: "opencode",
+      });
+      expect(attached.ok).toBe(true);
+
+      const second = await env.open(["--brief", brief.id]);
+      expect(second.exit).toBe(0);
+      expect(second.call?.runId).toBe(runId);
+      expect(second.call?.argv.slice(0, 3)).toEqual(["--session", "ses_run_old", "--prompt"]);
+      expect(second.call?.argv.join(" ")).toContain("Continue the active run.");
+      expect(second.call?.env.RUNEMARK_RUN_ID).toBe(runId);
       const runsAfter = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
       expect(runsAfter.runs.length).toBe(1);
     });
