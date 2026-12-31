@@ -1788,3 +1788,13 @@ body[data-variant="khung"] .pane-content .ref-label { margin-right: 0; }
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
 
+
+.reader-body .section-head { border-bottom: 0; padding-bottom: 0; margin-bottom: 12px; }
+
+.queue-card-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+body[data-variant="khung"] .section-head-actions .btn,
+body[data-variant="khung"] .verify-badges .btn,
+body[data-variant="khung"] .kiw-sec-head .btn { width: auto; min-width: 0; padding: 0 10px; gap: 6px; font-size: 12px; }
+body[data-variant="khung"] .section-head-actions .btn .btn-text,
+body[data-variant="khung"] .verify-badges .btn .btn-text,
+body[data-variant="khung"] .kiw-sec-head .btn .btn-text { display: inline; }

@@ -496,7 +496,7 @@ ${PANEL_CSS}
 
   function queueCardHtml(brief) {
     return '<button class="queue-card" type="button" data-act="open-brief" data-id="' + esc(brief.id) + '">' +
-      '<span class="queue-card-head"><span class="queue-card-project">' + esc(projectName(brief.projectId)) + '</span>' + statusBadge(brief.status) + (brief.openSessions ? '<span class="badge">' + esc(brief.openSessions) + ' phiên mở</span>' : '') + '</span>' +
+      '<span class="queue-card-head"><span class="queue-card-project">' + esc(projectName(brief.projectId)) + '</span><span class="queue-card-badges">' + statusBadge(brief.status) + (brief.openSessions ? '<span class="badge">' + esc(brief.openSessions) + ' phiên mở</span>' : '') + '</span></span>' +
       '<span class="queue-card-title">' + esc(brief.task) + '</span>' +
       '<span class="queue-card-why">' + esc(brief.why) + '</span>' +
       '<span class="queue-card-foot"><span class="slug">' + esc(brief.slug) + '</span><span class="time">Cập nhật ' + esc(fmtShort(brief.updatedAt)) + '</span><span class="queue-card-cta">Mở brief ' + icon("arrowRight") + '</span></span>' +
@@ -1121,10 +1121,10 @@ ${PANEL_CSS}
     const sessions = sessionsForTarget(targetKey);
     let html = "";
     if (canStart) {
-      html += '<button class="btn ghost sm" type="button" data-act="discussion-create-open" data-target="' + esc(targetKey) + '" title="Tạo bàn luận" aria-label="Tạo bàn luận">' + icon("edit") + '<span class="btn-text">Tạo bàn luận</span></button>';
+      html += '<button class="btn ghost sm" type="button" data-act="discussion-create-open" data-target="' + esc(targetKey) + '" title="Tạo bàn luận" aria-label="Tạo bàn luận">' + icon("plus") + '<span class="btn-text">Tạo bàn luận</span></button>';
     }
     if (sessions.length) {
-      html += '<button class="btn ghost sm" type="button" data-act="discussion-list-open" data-target="' + esc(targetKey) + '" title="Bàn luận" aria-label="Bàn luận">' + icon("help") + '<span class="btn-text">Bàn luận (' + sessions.length + ')</span></button>';
+      html += '<button class="btn ghost sm" type="button" data-act="discussion-list-open" data-target="' + esc(targetKey) + '" title="Bàn luận" aria-label="Bàn luận">' + icon("flag") + '<span class="btn-text">Bàn luận (' + sessions.length + ')</span></button>';
     }
     return html;
   }
@@ -1218,6 +1218,7 @@ ${PANEL_CSS}
       '<div class="verify-head"><div class="verify-code-wrap"><span class="code-badge">' + esc(sessionTargetLabel(session)) + '</span><span class="verify-meta"><span class="dot-sep"></span><span>' + esc(fmtShort(session.updatedAt)) + '</span><span class="dot-sep"></span><span>' + (session.comments || []).length + ' bình luận</span></span></div>' +
         '<div class="verify-badges"><span class="badge">' + esc(session.status) + '</span></div></div>' +
       '<p class="verify-text">' + esc(session.title) + '</p>' +
+      '<p class="section-sub">' + (session.comments || []).length + ' bình luận · cập nhật ' + esc(fmtShort(session.updatedAt)) + '</p>' +
       '<div class="verify-actions"><button class="btn ghost sm" type="button" data-act="discussion-open-session" data-id="' + esc(session.id) + '" title="Mở phiên" aria-label="Mở phiên">' + icon("arrowRight") + '<span class="btn-text">Mở phiên</span></button></div>' +
     '</article>';
   }
