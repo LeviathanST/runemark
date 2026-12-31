@@ -143,7 +143,7 @@ function printHelp(): void {
   console.log(paint("1", "WORKFLOW"));
   console.log(line("open [--brief <slug|id>] [seed]", "start briefing or continue/start a run"));
   console.log(line("setup [--dry-run]", "install tokens, OpenCode integration and service"));
-  console.log(line("doctor", "check database, tokens, server and integration"));
+  console.log(line("doctor [--host <host>]", "check core health; add host integration checks with --host"));
   console.log(line("serve", "run the HTTP server and web panel"));
   console.log(line("mcp", "run the stdio MCP server"));
   console.log(line("session attach --key <key> --session <id>", "bind a host session to a reserved session key"));
@@ -264,7 +264,11 @@ async function main(): Promise<void> {
 
   if (command === "doctor") {
     const parsed = parseArgs(process.argv.slice(3));
-    const result = await doctorRunemark();
+    if (parsed.options.host === true) {
+      usageError("--host value", "runemark doctor [--host <host>]");
+    }
+    const host = parsed.options.host === undefined ? undefined : String(parsed.options.host);
+    const result = await doctorRunemark({ host });
     if (parsed.options.json) out(result);
     else if (shouldUseTui(parsed.options)) {
       try {
