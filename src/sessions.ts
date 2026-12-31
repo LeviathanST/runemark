@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   createAgentSession,
   expireAgentSessionsForBrief,
+  findAgentSessionByHostSession,
   getActiveRun,
   getAgentSessionByKey,
   getBrief,
@@ -10,6 +11,9 @@ import {
   getRun,
   listAgentSessionsForBrief,
   listBriefs,
+  listRunsByBrief,
+  listSessionsByRun,
+  nowIso,
   updateAgentSession,
 } from "./store/queries.ts";
 import { StateError } from "./state/errors.ts";
@@ -30,6 +34,51 @@ export function briefReviewState(brief: Pick<Brief, "status" | "submittedAt" | "
   return brief.updatedAt > brief.submittedAt ? "changed" : "submitted";
 }
 
+export type ResumeTarget = {
+  sessionId: string;
+  hostRef: string;
+};
+
+function normalizeHostRef(value: string | null | undefined): string {
+  return value?.trim() || "opencode";
+}
+
+export function resumeTargetForBrief(db: Database, briefId: string): ResumeTarget | null {
+  const brief = getBrief(db, briefId);
+  if (!brief) return null;
+  const candidates: { sessionId: string; hostRef: string; attachedAt: string; order: number }[] = [];
+
+  for (const session of listAgentSessionsForBrief(db, briefId)) {
+    const sessionId = session.sessionId?.trim();
+    if (!sessionId) continue;
+    candidates.push({
+      sessionId,
+      hostRef: normalizeHostRef(session.hostRef),
+      attachedAt: session.attachedAt,
+      order: 0,
+    });
+  }
+
+  for (const run of listRunsByBrief(db, briefId)) {
+    for (const session of listSessionsByRun(db, run.id)) {
+      const sessionId = session.opencodeSessionId.trim();
+      if (!sessionId) continue;
+      candidates.push({
+        sessionId,
+        hostRef: normalizeHostRef(session.hostRef || run.host),
+        attachedAt: session.attachedAt,
+        order: 1,
+      });
+    }
+  }
+
+  if (!candidates.length) return null;
+  candidates.sort(
+    (a, b) => b.attachedAt.localeCompare(a.attachedAt) || b.order - a.order,
+  );
+  return { sessionId: candidates[0].sessionId, hostRef: candidates[0].hostRef };
+}
+
 export function findLiveSessionForBrief(
   db: Database,
   briefId: string,
@@ -45,17 +94,18 @@ export function findLiveSessionForBrief(
 export function reserveSession(
   db: Database,
   input: { hostRef: string; projectId: string; briefId?: string | null; takeover?: boolean },
-): { sessionKey: string; session: AgentSession } {
+): { sessionKey: string; session: AgentSession; resume: ResumeTarget | null } {
   const project = getProject(db, input.projectId);
   if (!project) throw new StateError("project_not_found", "needs_user", `project ${input.projectId} not found`);
   const briefId = input.briefId ?? null;
+  let live: AgentSession | null = null;
   if (briefId) {
     const brief = getBrief(db, briefId);
     if (!brief) throw new StateError("brief_not_found", "needs_user", `brief ${briefId} not found`);
     if (brief.projectId !== project.id) {
       throw new StateError("brief_project_mismatch", "needs_user", "Brief does not belong to this project");
     }
-    const live = findLiveSessionForBrief(db, briefId);
+    live = findLiveSessionForBrief(db, briefId);
     if (live && !input.takeover) {
       throw new StateError(
         "brief_busy",
@@ -65,6 +115,32 @@ export function reserveSession(
     }
     if (live && input.takeover) expireAgentSessionsForBrief(db, briefId);
   }
+
+  const resume = briefId && !live ? resumeTargetForBrief(db, briefId) : null;
+  if (resume) {
+    const at = nowIso();
+    const existing = findAgentSessionByHostSession(db, resume.hostRef, resume.sessionId);
+    if (existing) {
+      const updated = updateAgentSession(db, existing.sessionKey, {
+        projectId: project.id,
+        briefId,
+        attachedAt: at,
+        lastSeenAt: at,
+      });
+      if (updated) return { sessionKey: updated.sessionKey, session: updated, resume };
+    }
+    const sessionKey = randomUUID();
+    const session = createAgentSession(db, {
+      sessionKey,
+      sessionId: resume.sessionId,
+      hostRef: resume.hostRef,
+      projectId: project.id,
+      briefId,
+      attachedAt: at,
+    });
+    return { sessionKey, session, resume };
+  }
+
   const sessionKey = randomUUID();
   const session = createAgentSession(db, {
     sessionKey,
@@ -72,7 +148,7 @@ export function reserveSession(
     projectId: project.id,
     briefId,
   });
-  return { sessionKey, session };
+  return { sessionKey, session, resume: null };
 }
 
 export function attachSessionClaim(
@@ -153,6 +229,7 @@ export type OpenOptionBrief = {
   reviewState: BriefReviewState | null;
   activeRun: { id: string; attempt: number } | null;
   claim: { live: boolean; sessionId: string | null; hostRef: string; lastSeenAt: string } | null;
+  resume: ResumeTarget | null;
 };
 
 function optionRank(brief: Brief, activeRun: Run | null): number {
@@ -193,6 +270,7 @@ export function openOptionsForProject(
                 lastSeenAt: live.lastSeenAt,
               }
             : null,
+          resume: resumeTargetForBrief(db, brief.id),
         } satisfies OpenOptionBrief,
       };
     });

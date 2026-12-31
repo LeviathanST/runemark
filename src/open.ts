@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { basename, resolve } from "node:path";
+import { removeOpencodeBinding, writeOpencodeBinding } from "./opencode-binding.ts";
 import { pickOption, promptLine, type PickerIO } from "./picker.ts";
-import { humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.ts";
+import { agentTokenPath, humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.ts";
 
 export type OpenOptions = {
   cwd?: string;
@@ -23,6 +24,7 @@ export type OpenResult = {
   runId: string | null;
   projectId: string;
   briefId: string | null;
+  resumedSessionId?: string | null;
 };
 
 type Project = { id: string; name?: string; canonicalRemote: string; rootCommit: string | null };
@@ -42,6 +44,7 @@ type OpenOptionBrief = {
   reviewState: "new" | "submitted" | "changed" | null;
   activeRun: { id: string; attempt: number } | null;
   claim: { live: boolean; sessionId: string | null; hostRef: string; lastSeenAt: string } | null;
+  resume?: { sessionId: string; hostRef: string } | null;
 };
 type PickChoice = { kind: "brief"; briefId: string } | { kind: "new" };
 
@@ -82,13 +85,39 @@ function defaultBinPath(): string {
   return resolve(import.meta.dir, "..", "bin/runemark");
 }
 
+function createOpencodeSession(opencode: string, cwd: string, env: Record<string, string>): string {
+  let stdout = "";
+  try {
+    stdout = execFileSync(
+      opencode,
+      ["api", "post", "/api/session", "-d", JSON.stringify({ location: { directory: cwd } })],
+      { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`cannot create OpenCode session: ${message}`);
+  }
+  let parsed: { data?: { id?: unknown } };
+  try {
+    parsed = JSON.parse(stdout.trim()) as { data?: { id?: unknown } };
+  } catch {
+    throw new Error(`cannot parse OpenCode session response: ${stdout.trim().slice(0, 200)}`);
+  }
+  const id = parsed.data?.id;
+  if (typeof id !== "string" || !id) throw new Error("OpenCode session response did not include an id");
+  return id;
+}
+
 function briefOptionLabel(brief: OpenOptionBrief): string {
   const state = brief.status === "draft" ? `draft (${brief.reviewState ?? "new"})` : brief.status;
   const run = brief.activeRun ? `, active run #${brief.activeRun.attempt}` : "";
   const claim = brief.claim?.live
     ? `, busy ${brief.claim.sessionId ?? "pending"} (${brief.claim.hostRef})`
     : "";
-  return `${brief.slug} [${state}${run}${claim}]`;
+  const resume = brief.resume
+    ? `, resume ${brief.resume.hostRef} ${brief.resume.sessionId.slice(0, 8)}`
+    : "";
+  return `${brief.slug} [${state}${run}${claim}${resume}]`;
 }
 
 async function fetchBriefsWithRuns(
@@ -217,11 +246,13 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
     choices.push({ label: "[+] New brief", value: { kind: "new" } });
     const picked = await pickOption(choices, pickerIO);
     if (!picked) {
-      return { prompt: "", runId: null, projectId: project?.id ?? "", briefId: null };
+      return { prompt: "", runId: null, projectId: project?.id ?? "", briefId: null, resumedSessionId: null };
     }
     if (picked.kind === "new") {
       const answer = await promptLine("Seed: ", pickerIO);
-      if (!answer) return { prompt: "", runId: null, projectId: project?.id ?? "", briefId: null };
+      if (!answer) {
+        return { prompt: "", runId: null, projectId: project?.id ?? "", briefId: null, resumedSessionId: null };
+      }
       seed = answer;
     } else {
       briefId = picked.briefId;
@@ -270,19 +301,26 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
     activeRun = chosen.runs.find((run) => !run.wrappedAt);
   }
 
-  const host = options.host ?? process.env.RUNEMARK_HOST ?? "opencode";
+  const requestedHost = options.host ?? process.env.RUNEMARK_HOST ?? "opencode";
+  let host = requestedHost;
+  let resume: { sessionId: string; hostRef: string } | null = null;
   let reserved: { sessionKey: string };
 
   if (selected) {
     briefId = selected.id;
     if (!project) throw new Error("Project not found for selected brief.");
-    const reservedResult = await request<{ sessionKey: string }>(base, humanToken, "/api/sessions/reserve", "POST", {
-      hostRef: host,
+    const reservedResult = await request<{
+      sessionKey: string;
+      resume?: { sessionId: string; hostRef: string } | null;
+    }>(base, humanToken, "/api/sessions/reserve", "POST", {
+      hostRef: requestedHost,
       projectId: project.id,
       briefId: selected.id,
       takeover: Boolean(options.takeover),
     });
     reserved = reservedResult;
+    resume = reservedResult.resume ?? null;
+    if (resume) host = resume.hostRef;
     if (selected.status === "draft") {
       prompt = `Runemark briefing for brief ${selected.id}. Follow skill work protocol briefing: read the brief with brief_get, update it with brief_update, then brief_submit. Do not edit code or start a run.`;
     } else if (selected.status === "ready") {
@@ -292,16 +330,18 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
         const started = await request<{ run: Run }>(base, humanToken, "/api/runs", "POST", {
           briefId: selected.id,
           cwd,
+          host,
         });
         runId = started.run.id;
       }
       prompt = "Continue the active run.";
     }
     console.log(`runemark: brief ${selected.slug} (${selected.id})`);
+    if (resume) console.log(`runemark: resuming session ${resume.sessionId} (host ${resume.hostRef})`);
   } else if (seed) {
     const ensured = await ensureProject();
     const reservedResult = await request<{ sessionKey: string }>(base, humanToken, "/api/sessions/reserve", "POST", {
-      hostRef: host,
+      hostRef: requestedHost,
       projectId: ensured.id,
       briefId: null,
       takeover: false,
@@ -329,17 +369,39 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
   };
   if (briefId) env.RUNEMARK_BRIEF_ID = briefId;
   if (runId) env.RUNEMARK_RUN_ID = runId;
-  const opencode = options.opencodeBin ?? process.env.RUNEMARK_OPENCODE_BIN ?? "opencode";
-  const child = Bun.spawn([opencode, "--prompt", prompt], {
-    cwd,
-    env,
-    stdin: "inherit",
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  const code = await child.exited;
-  await request(base, humanToken, "/api/sessions/release", "POST", { key: reserved.sessionKey }).catch(() => {});
-  if (code !== 0) process.exitCode = code;
+  let bindingFile: string | null = null;
+  try {
+    const hostName = host.trim() || "opencode";
+    if (hostName !== "opencode") {
+      throw new Error(`Unsupported host "${hostName}": only opencode can be reopened for now`);
+    }
+    const opencode = options.opencodeBin ?? process.env.RUNEMARK_OPENCODE_BIN ?? "opencode";
+    const opencodeSessionId = resume?.sessionId ?? createOpencodeSession(opencode, cwd, env);
+    bindingFile = writeOpencodeBinding(opencodeSessionId, {
+      url: base,
+      tokenFile: agentTokenPath(),
+      cli: env.RUNEMARK_CLI,
+      skillDir: env.RUNEMARK_SKILL_DIR,
+      sessionKey: reserved.sessionKey,
+      hostRef: hostName,
+      briefId,
+      runId,
+      projectId: project!.id,
+    });
+    const args = resume ? ["--session", opencodeSessionId] : ["--session", opencodeSessionId, "--prompt", prompt];
+    const child = Bun.spawn([opencode, ...args], {
+      cwd,
+      env,
+      stdin: "inherit",
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    const code = await child.exited;
+    if (code !== 0) process.exitCode = code;
+  } finally {
+    if (bindingFile) removeOpencodeBinding(bindingFile);
+    await request(base, humanToken, "/api/sessions/release", "POST", { key: reserved.sessionKey }).catch(() => {});
+  }
 
-  return { prompt, runId, projectId: project!.id, briefId };
+  return { prompt, runId, projectId: project!.id, briefId, resumedSessionId: resume?.sessionId ?? null };
 }

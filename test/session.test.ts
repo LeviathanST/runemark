@@ -12,6 +12,7 @@ import {
 } from "../src/sessions.ts";
 import { approveBrief, editBriefByHuman, startRun, submitBrief } from "../src/state/machine.ts";
 import {
+  attachSession,
   createBrief,
   createProject,
   getAgentSessionByKey,
@@ -77,11 +78,63 @@ describe("agent session claims", () => {
       takeover: true,
     });
     expect(takeover.sessionKey).not.toBe(first.sessionKey);
+    expect(takeover.resume).toBeNull();
+    expect(takeover.session.sessionId).toBeNull();
     expectStateError(
       () => attachSessionClaim(db, { key: first.sessionKey, sessionId: "ses_1" }),
       "session_expired",
     );
     expect(findLiveSessionForBrief(db, brief.id)?.sessionKey).toBe(takeover.sessionKey);
+  });
+
+  it("reuses a stored agent session row and returns a resume target", () => {
+    const db = openStore();
+    const project = makeProject(db);
+    const brief = createBrief(db, {
+      projectId: project.id,
+      slug: "resume-brief",
+      task: "Task",
+      why: "Resume briefing",
+    });
+    const first = reserveSession(db, { hostRef: "opencode", projectId: project.id, briefId: brief.id });
+    attachSessionClaim(db, { key: first.sessionKey, sessionId: "ses_old", hostRef: "opencode" });
+    releaseSession(db, first.sessionKey);
+
+    const resumed = reserveSession(db, { hostRef: "opencode", projectId: project.id, briefId: brief.id });
+    expect(resumed.sessionKey).toBe(first.sessionKey);
+    expect(resumed.resume).toEqual({ sessionId: "ses_old", hostRef: "opencode" });
+    expect(resumed.session.sessionId).toBe("ses_old");
+    expect(isSessionLive(resumed.session)).toBe(true);
+    expect(
+      attachSessionClaim(db, { key: resumed.sessionKey, sessionId: "ses_old", hostRef: "opencode" }).sessionId,
+    ).toBe("ses_old");
+  });
+
+  it("falls back to the latest run session and creates a claim row when needed", () => {
+    const db = openStore();
+    const project = makeProject(db);
+    const brief = createBrief(db, {
+      projectId: project.id,
+      slug: "run-resume-brief",
+      task: "Task",
+      why: "Resume run",
+    });
+    approveBrief(db, brief.id, human);
+    const run = startRun(db, brief.id, human, { cwd: "/tmp" });
+    attachSession(db, run.id, "ses_earlier", "opencode");
+    attachSession(db, run.id, "ses_latest", "opencode");
+
+    const resumed = reserveSession(db, {
+      hostRef: "opencode",
+      projectId: project.id,
+      briefId: brief.id,
+    });
+    expect(resumed.resume).toEqual({ sessionId: "ses_latest", hostRef: "opencode" });
+    expect(resumed.session.sessionId).toBe("ses_latest");
+    expect(findLiveSessionForBrief(db, brief.id)?.sessionKey).toBe(resumed.sessionKey);
+    expect(
+      attachSessionClaim(db, { key: resumed.sessionKey, sessionId: "ses_latest", hostRef: "opencode" }).sessionId,
+    ).toBe("ses_latest");
   });
 
   it("claims the draft created after a seed session starts", () => {

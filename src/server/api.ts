@@ -332,7 +332,12 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
           briefId: body.briefId ? String(body.briefId) : null,
           takeover: Boolean(body.takeover),
         });
-        return json({ ok: true, sessionKey: result.sessionKey, session: result.session });
+        return json({
+          ok: true,
+          sessionKey: result.sessionKey,
+          session: result.session,
+          resume: result.resume,
+        });
       }
 
       if (method === "POST" && path === "/api/sessions/attach") {

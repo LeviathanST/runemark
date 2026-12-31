@@ -22,12 +22,25 @@ type OpenResult = {
       RUNEMARK_HOST: string | null;
       RUNEMARK_SESSION_KEY: string | null;
     };
+    binding: {
+      url: string;
+      tokenFile: string;
+      cli: string;
+      skillDir: string;
+      sessionKey: string;
+      hostRef: string;
+      briefId: string | null;
+      runId: string | null;
+      projectId: string;
+    } | null;
   } | null;
 };
 
 type Env = {
   repo: string;
+  bindingDir: string;
   humanHeaders: Record<string, string>;
+  agentHeaders: Record<string, string>;
   project: { id: string };
   post: (path: string, headers: Record<string, string>, body: unknown) => Promise<Record<string, any>>;
   get: (path: string, headers: Record<string, string>) => Promise<Record<string, any>>;
@@ -41,14 +54,31 @@ async function withEnv(fn: (env: Env) => Promise<void>): Promise<void> {
   const dbPath = join(home, "data/runemark.db");
   const tokenPath = join(home, "data/human.token");
   const outFile = join(home, "opencode-call.json");
+  const bindingDir = join(home, "bindings");
   const fake = join(home, "fake-opencode.ts");
   writeFileSync(
     fake,
     [
       "#!/usr/bin/env bun",
-      'import { writeFileSync } from "node:fs";',
+      'import { existsSync, readFileSync, writeFileSync } from "node:fs";',
+      'import { join } from "node:path";',
+      "const args = process.argv.slice(2);",
+      'if (args[0] === "api" && args[1] === "post" && args[2] === "/api/session") {',
+      '  console.log(JSON.stringify({ data: { id: "ses_fake_new" } }));',
+      "  process.exit(0);",
+      "}",
+      'const sidIndex = args.indexOf("--session");',
+      "const sid = sidIndex >= 0 ? args[sidIndex + 1] : null;",
+      "let binding = null;",
+      'const bindingDir = process.env.RUNEMARK_BINDING_DIR ?? join(process.env.HOME ?? "", ".local/share/runemark/bindings");',
+      "if (sid) {",
+      '  const bindingFile = join(bindingDir, `${encodeURIComponent(sid)}.json`);',
+      "  if (existsSync(bindingFile)) {",
+      "    try { binding = JSON.parse(readFileSync(bindingFile, \"utf8\")); } catch {}",
+      "  }",
+      "}",
       'writeFileSync(process.env.FAKE_OPENCODE_OUT ?? "", JSON.stringify({',
-      "  argv: process.argv.slice(2),",
+      "  argv: args,",
       "  runId: process.env.RUNEMARK_RUN_ID ?? null,",
       "  env: {",
       "    RUNEMARK_RUN_ID: process.env.RUNEMARK_RUN_ID ?? null,",
@@ -58,6 +88,7 @@ async function withEnv(fn: (env: Env) => Promise<void>): Promise<void> {
       "    RUNEMARK_HOST: process.env.RUNEMARK_HOST ?? null,",
       "    RUNEMARK_SESSION_KEY: process.env.RUNEMARK_SESSION_KEY ?? null,",
       "  },",
+      "  binding,",
       "}));",
       'console.log("fake-opencode-started");',
       "",
@@ -69,8 +100,9 @@ async function withEnv(fn: (env: Env) => Promise<void>): Promise<void> {
   process.env.RUNEMARK_DB = dbPath;
   const started = startServer({ port: 0, tokenPath });
   const humanToken = readHumanToken(tokenPath)!;
-  ensureAgentToken(started.db);
+  const agentToken = ensureAgentToken(started.db);
   const humanHeaders = { authorization: `Bearer ${humanToken}`, "content-type": "application/json" };
+  const agentHeaders = { authorization: `Bearer ${agentToken}`, "content-type": "application/json" };
 
   const request = async (method: string, path: string, headers: Record<string, string>, body?: unknown) => {
     const response = await fetch(`${started.url}${path}`, {
@@ -94,6 +126,7 @@ async function withEnv(fn: (env: Env) => Promise<void>): Promise<void> {
         RUNEMARK_DB: dbPath,
         RUNEMARK_URL: started.url,
         RUNEMARK_OPENCODE_BIN: fake,
+        RUNEMARK_BINDING_DIR: bindingDir,
         FAKE_OPENCODE_OUT: outFile,
       },
       stdout: "pipe",
@@ -111,7 +144,7 @@ async function withEnv(fn: (env: Env) => Promise<void>): Promise<void> {
   };
 
   try {
-    await fn({ repo, humanHeaders, project, post, get, open });
+    await fn({ repo, bindingDir, humanHeaders, agentHeaders, project, post, get, open });
   } finally {
     started.server.stop(true);
     started.db.close();
@@ -143,7 +176,11 @@ describe("runemark open brief selection", () => {
       expect(result.call?.env.RUNEMARK_SKILL_DIR).toBe(join(root, "skills", "work"));
       expect(result.call?.env.RUNEMARK_HOST).toBe("opencode");
       expect(result.call?.env.RUNEMARK_SESSION_KEY).toBeTruthy();
-      expect(result.call?.argv.join(" ")).toContain("--prompt");
+      expect(result.call?.argv.slice(0, 3)).toEqual(["--session", "ses_fake_new", "--prompt"]);
+      expect(result.call?.binding?.sessionKey).toBe(result.call?.env.RUNEMARK_SESSION_KEY);
+      expect(result.call?.binding?.briefId).toBe(brief.id);
+      expect(result.call?.binding?.url).toBeTruthy();
+      expect(existsSync(join(env.bindingDir, "ses_fake_new.json"))).toBe(false);
       expect(result.call?.argv.join(" ")).toContain(`Runemark briefing for brief ${brief.id}`);
       const runs = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
       expect(runs.runs).toEqual([]);
@@ -196,6 +233,108 @@ describe("runemark open brief selection", () => {
       expect(second.exit).toBe(0);
       expect(second.call?.runId).toBe(first.call?.runId);
       expect(second.call?.env.RUNEMARK_BRIEF_ID).toBe(brief.id);
+      const runsAfter = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
+      expect(runsAfter.runs.length).toBe(1);
+    });
+  });
+
+  it("resumes a saved draft briefing session on its recorded host", async () => {
+    await withEnv(async (env) => {
+      const brief = (
+        await env.post("/api/briefs", env.humanHeaders, {
+          projectId: env.project.id,
+          slug: "draft-resume",
+          task: "Resume draft",
+          why: "Check draft resume",
+        })
+      ).brief;
+      const reserved = await env.post("/api/sessions/reserve", env.humanHeaders, {
+        hostRef: "opencode",
+        projectId: env.project.id,
+        briefId: brief.id,
+      });
+      await env.post("/api/sessions/attach", env.agentHeaders, {
+        key: reserved.sessionKey,
+        sessionId: "ses_draft_old",
+        hostRef: "opencode",
+      });
+      await env.post("/api/sessions/release", env.humanHeaders, { key: reserved.sessionKey });
+
+      const result = await env.open(["--brief", brief.id]);
+      expect(result.exit).toBe(0);
+      expect(result.call?.argv).toEqual(["--session", "ses_draft_old"]);
+      expect(result.call?.env.RUNEMARK_BRIEF_ID).toBe(brief.id);
+      expect(result.call?.env.RUNEMARK_HOST).toBe("opencode");
+      expect(result.call?.env.RUNEMARK_SESSION_KEY).toBe(reserved.sessionKey);
+      expect(result.call?.binding?.sessionKey).toBe(reserved.sessionKey);
+      expect(result.call?.binding?.runId).toBeNull();
+      expect(existsSync(join(env.bindingDir, "ses_draft_old.json"))).toBe(false);
+      expect(result.stdout).toContain("runemark: resuming session ses_draft_old (host opencode)");
+      const runs = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
+      expect(runs.runs).toEqual([]);
+    });
+  });
+
+  it("resumes a briefing session when opening the first ready run", async () => {
+    await withEnv(async (env) => {
+      const brief = (
+        await env.post("/api/briefs", env.humanHeaders, {
+          projectId: env.project.id,
+          slug: "draft-to-run",
+          task: "Draft to run",
+          why: "Check phase change resume",
+        })
+      ).brief;
+      const reserved = await env.post("/api/sessions/reserve", env.humanHeaders, {
+        hostRef: "opencode",
+        projectId: env.project.id,
+        briefId: brief.id,
+      });
+      await env.post("/api/sessions/attach", env.agentHeaders, {
+        key: reserved.sessionKey,
+        sessionId: "ses_brief_to_run",
+        hostRef: "opencode",
+      });
+      await env.post("/api/sessions/release", env.humanHeaders, { key: reserved.sessionKey });
+      await env.post(`/api/briefs/${brief.id}/approve`, env.humanHeaders, {});
+
+      const result = await env.open(["--brief", brief.id]);
+      expect(result.exit).toBe(0);
+      expect(result.call?.runId).toBeTruthy();
+      expect(result.call?.argv).toEqual(["--session", "ses_brief_to_run"]);
+      expect(result.call?.env.RUNEMARK_RUN_ID).toBe(result.call?.runId);
+      expect(result.call?.binding?.runId).toBe(result.call?.runId);
+      const runs = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
+      expect(runs.runs.length).toBe(1);
+    });
+  });
+
+  it("resumes the stored run session and keeps the active run", async () => {
+    await withEnv(async (env) => {
+      const brief = (
+        await env.post("/api/briefs", env.humanHeaders, {
+          projectId: env.project.id,
+          slug: "run-resume",
+          task: "Resume run",
+          why: "Check run resume",
+        })
+      ).brief;
+      await env.post(`/api/briefs/${brief.id}/approve`, env.humanHeaders, {});
+      const first = await env.open(["--brief", brief.id]);
+      const runId = first.call?.runId;
+      expect(runId).toBeTruthy();
+      const attached = await env.post(`/api/runs/${runId}/attach`, env.agentHeaders, {
+        sessionId: "ses_run_old",
+        hostRef: "opencode",
+      });
+      expect(attached.ok).toBe(true);
+
+      const second = await env.open(["--brief", brief.id]);
+      expect(second.exit).toBe(0);
+      expect(second.call?.runId).toBe(runId);
+      expect(second.call?.argv).toEqual(["--session", "ses_run_old"]);
+      expect(second.call?.env.RUNEMARK_RUN_ID).toBe(runId);
+      expect(second.call?.binding?.runId).toBe(runId);
       const runsAfter = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
       expect(runsAfter.runs.length).toBe(1);
     });
