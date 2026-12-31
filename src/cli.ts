@@ -146,6 +146,7 @@ function printHelp(): void {
   console.log(line("doctor", "check database, tokens, server and integration"));
   console.log(line("serve", "run the HTTP server and web panel"));
   console.log(line("mcp", "run the stdio MCP server"));
+  console.log(line("session attach --key <key> --session <id>", "bind a host session to a reserved session key"));
   console.log(line("context --run|--brief|--project <id>", "return injected context for a host adapter"));
   console.log("");
   console.log(paint("1", "HUMAN STORE"));
@@ -280,9 +281,12 @@ async function main(): Promise<void> {
   if (command === "open") {
     const parsed = parseArgs(process.argv.slice(3));
     const briefOption = parsed.options.brief;
+    const projectOption = parsed.options.project;
     await runemarkOpen({
       seed: parsed.positionals.join(" "),
       brief: briefOption === undefined ? undefined : briefOption === true ? "" : String(briefOption),
+      project: projectOption === undefined ? undefined : projectOption === true ? "" : String(projectOption),
+      takeover: Boolean(parsed.options.takeover),
     });
     return;
   }
@@ -501,6 +505,23 @@ async function main(): Promise<void> {
 
   if (command === "context") {
     const contextOptions = flags(process.argv.slice(2));
+    if (contextOptions.key !== undefined || contextOptions.session !== undefined) {
+      const usage = "runemark context --key <sessionKey> --session <sessionId> [--run <runId>]";
+      const key = requireText(contextOptions.key, "--key", usage);
+      const sessionId = requireText(contextOptions.session, "--session", usage);
+      const data = await api("/api/sessions/context", "POST", {
+        key,
+        sessionId,
+        runId: contextOptions.run === undefined ? undefined : String(contextOptions.run),
+      });
+      const injected = buildInjectedContext({
+        phase: data.phase,
+        pointer: String(data.pointer ?? ""),
+        includeResuming: Boolean(data.changed),
+      });
+      console.log(injected.text);
+      return;
+    }
     const target = parsePointerTarget(contextOptions, CONTEXT_USAGE);
     const state = await fetchPointer(target);
     const injected = buildInjectedContext({
@@ -509,6 +530,21 @@ async function main(): Promise<void> {
       includeResuming: state.changed,
     });
     console.log(injected.text);
+    return;
+  }
+
+  if (command === "session" && sub === "attach") {
+    const sessionOptions = flags(process.argv.slice(2));
+    const usage = "runemark session attach --key <sessionKey> --session <sessionId> --host-ref <host>";
+    const key = requireText(sessionOptions.key, "--key", usage);
+    const sessionId = requireText(sessionOptions.session, "--session", usage);
+    out(
+      await api("/api/sessions/attach", "POST", {
+        key,
+        sessionId,
+        hostRef: sessionOptions["host-ref"] === undefined ? undefined : String(sessionOptions["host-ref"]),
+      }),
+    );
     return;
   }
 

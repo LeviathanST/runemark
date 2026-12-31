@@ -162,8 +162,8 @@ export function startCliBridge(options: CliBridgeOptions): Bridge {
       if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) {
         return Response.json({ code: 1, stdout: "", stderr: "invalid args\n" });
       }
-      if (args[0] !== "attach" && args[0] !== "pointer") {
-        return Response.json({ code: 1, stdout: "", stderr: "eval bridge only allows attach and pointer\n" });
+      if (!["attach", "pointer", "context", "session"].includes(args[0])) {
+        return Response.json({ code: 1, stdout: "", stderr: "eval bridge only allows attach, pointer, context and session\n" });
       }
       const proc = Bun.spawn([options.cliPath, ...(args as string[])], {
         env: {

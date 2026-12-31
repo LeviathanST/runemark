@@ -20,6 +20,7 @@ type OpenResult = {
       RUNEMARK_PROJECT_ID: string | null;
       RUNEMARK_SKILL_DIR: string | null;
       RUNEMARK_HOST: string | null;
+      RUNEMARK_SESSION_KEY: string | null;
     };
   } | null;
 };
@@ -55,6 +56,7 @@ async function withEnv(fn: (env: Env) => Promise<void>): Promise<void> {
       "    RUNEMARK_PROJECT_ID: process.env.RUNEMARK_PROJECT_ID ?? null,",
       "    RUNEMARK_SKILL_DIR: process.env.RUNEMARK_SKILL_DIR ?? null,",
       "    RUNEMARK_HOST: process.env.RUNEMARK_HOST ?? null,",
+      "    RUNEMARK_SESSION_KEY: process.env.RUNEMARK_SESSION_KEY ?? null,",
       "  },",
       "}));",
       'console.log("fake-opencode-started");',
@@ -140,6 +142,7 @@ describe("runemark open brief selection", () => {
       expect(result.call?.env.RUNEMARK_PROJECT_ID).toBe(env.project.id);
       expect(result.call?.env.RUNEMARK_SKILL_DIR).toBe(join(root, "skills", "work"));
       expect(result.call?.env.RUNEMARK_HOST).toBe("opencode");
+      expect(result.call?.env.RUNEMARK_SESSION_KEY).toBeTruthy();
       expect(result.call?.argv.join(" ")).toContain("--prompt");
       expect(result.call?.argv.join(" ")).toContain(`Runemark briefing for brief ${brief.id}`);
       const runs = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
@@ -158,6 +161,7 @@ describe("runemark open brief selection", () => {
       expect(result.call?.env.RUNEMARK_PROJECT_ID).toBe(env.project.id);
       expect(result.call?.env.RUNEMARK_SKILL_DIR).toBe(join(root, "skills", "work"));
       expect(result.call?.env.RUNEMARK_HOST).toBe("opencode");
+      expect(result.call?.env.RUNEMARK_SESSION_KEY).toBeTruthy();
       expect(result.call?.argv.join(" ")).toContain("Runemark seed: review-pr-12");
       expect(result.call?.argv.join(" ")).toContain(`Project ${env.project.id}.`);
     });
@@ -194,6 +198,60 @@ describe("runemark open brief selection", () => {
       expect(second.call?.env.RUNEMARK_BRIEF_ID).toBe(brief.id);
       const runsAfter = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
       expect(runsAfter.runs.length).toBe(1);
+    });
+  });
+
+  it("rejects a busy brief unless --takeover is passed", async () => {
+    await withEnv(async (env) => {
+      const brief = (
+        await env.post("/api/briefs", env.humanHeaders, {
+          projectId: env.project.id,
+          slug: "busy-one",
+          task: "Busy",
+          why: "Check busy",
+        })
+      ).brief;
+      const reserved = await env.post("/api/sessions/reserve", env.humanHeaders, {
+        hostRef: "other-session",
+        projectId: env.project.id,
+        briefId: brief.id,
+      });
+      expect(reserved.ok).toBe(true);
+      const blocked = await env.open(["--brief", "busy-one"]);
+      expect(blocked.exit).not.toBe(0);
+      expect(blocked.call).toBeNull();
+      expect(blocked.stderr).toContain("busy");
+
+      const taken = await env.open(["--brief", "busy-one", "--takeover"]);
+      expect(taken.exit).toBe(0);
+      expect(taken.call?.env.RUNEMARK_BRIEF_ID).toBe(brief.id);
+      expect(taken.call?.env.RUNEMARK_SESSION_KEY).toBeTruthy();
+    });
+  });
+
+  it("resolves --project by id and rejects ambiguous project names", async () => {
+    await withEnv(async (env) => {
+      const brief = (
+        await env.post("/api/briefs", env.humanHeaders, {
+          projectId: env.project.id,
+          slug: "project-check",
+          task: "Project",
+          why: "Check project flag",
+        })
+      ).brief;
+      const otherA = (
+        await env.post("/api/projects", env.humanHeaders, { remote: "local:/tmp/dup-a", name: "dup-name" })
+      ).project;
+      await env.post("/api/projects", env.humanHeaders, { remote: "local:/tmp/dup-b", name: "dup-name" });
+
+      const byId = await env.open(["--project", env.project.id, "--brief", brief.id]);
+      expect(byId.exit).toBe(0);
+      expect(byId.call?.env.RUNEMARK_PROJECT_ID).toBe(env.project.id);
+
+      const ambiguous = await env.open(["--project", "dup-name", "--brief", brief.id]);
+      expect(ambiguous.exit).not.toBe(0);
+      expect(ambiguous.stderr).toContain("ambiguous");
+      expect(otherA.id).toBeTruthy();
     });
   });
 
