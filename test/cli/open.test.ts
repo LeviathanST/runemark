@@ -32,6 +32,7 @@ type OpenResult = {
       briefId: string | null;
       runId: string | null;
       projectId: string;
+      eventLog: string;
     } | null;
   } | null;
 };
@@ -180,6 +181,7 @@ describe("runemark open brief selection", () => {
       expect(result.call?.binding?.sessionKey).toBe(result.call?.env.RUNEMARK_SESSION_KEY);
       expect(result.call?.binding?.briefId).toBe(brief.id);
       expect(result.call?.binding?.url).toBeTruthy();
+      expect(result.call?.binding?.eventLog).toContain("adapter-events.jsonl");
       expect(existsSync(join(env.bindingDir, "ses_fake_new.json"))).toBe(false);
       expect(result.call?.argv.join(" ")).toContain(`Runemark briefing for brief ${brief.id}`);
       const runs = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);

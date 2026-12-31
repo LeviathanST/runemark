@@ -6,6 +6,7 @@ import {
   type OpenPickerBrief,
 } from "./open-picker-model.ts";
 import { pickOption, promptLine, type PickerIO } from "./picker.ts";
+import { adapterEventsPath } from "./runtime.ts";
 import { agentTokenPath, humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.ts";
 
 export type OpenOptions = {
@@ -381,6 +382,7 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
       briefId,
       runId,
       projectId: project!.id,
+      eventLog: adapterEventsPath(),
     });
     const args = resume ? ["--session", opencodeSessionId] : ["--session", opencodeSessionId, "--prompt", prompt];
     const child = Bun.spawn([opencode, ...args], {

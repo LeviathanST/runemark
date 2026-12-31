@@ -12,6 +12,7 @@ export type OpencodeBinding = {
   briefId: string | null;
   runId: string | null;
   projectId: string;
+  eventLog: string;
 };
 
 export function bindingDir(): string {

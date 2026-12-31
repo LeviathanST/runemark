@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 // OpenCode plugin. It binds the host session and injects the host-neutral
 // Runemark context (hard rules, phase protocol, pointer) before every model call.
@@ -16,6 +16,7 @@ type Binding = {
   briefId?: string | null;
   runId?: string | null;
   projectId?: string | null;
+  eventLog?: string;
 };
 
 type ResolvedBinding = { binding: Binding | null; error?: string };
@@ -26,6 +27,33 @@ function errorMessage(error: unknown): string {
 
 function bindingDir(): string {
   return process.env.RUNEMARK_BINDING_DIR ?? join(homedir(), ".local", "share", "runemark", "bindings");
+}
+
+function eventLogPath(binding?: Binding | null): string {
+  return (
+    binding?.eventLog ??
+    process.env.RUNEMARK_ADAPTER_LOG ??
+    join(homedir(), ".local", "share", "runemark", "adapter-events.jsonl")
+  );
+}
+
+function logEvent(
+  binding: Binding | null,
+  event: string,
+  sessionID: string,
+  extra: Record<string, unknown> = {},
+): void {
+  try {
+    const path = eventLogPath(binding);
+    mkdirSync(dirname(path), { recursive: true });
+    appendFileSync(
+      path,
+      `${JSON.stringify({ at: new Date().toISOString(), event, sessionId: sessionID, ...extra })}\n`,
+      { mode: 0o600 },
+    );
+  } catch {
+    // Logging is best effort and must never break a host session.
+  }
 }
 
 function readBindingFile(sessionID: string): ResolvedBinding {
@@ -61,6 +89,9 @@ function envBinding(): Binding | null {
     hostRef: process.env.RUNEMARK_HOST ?? "opencode",
     briefId: process.env.RUNEMARK_BRIEF_ID ?? null,
     runId: runId ?? null,
+    eventLog:
+      process.env.RUNEMARK_ADAPTER_LOG ??
+      join(homedir(), ".local", "share", "runemark", "adapter-events.jsonl"),
   };
 }
 
@@ -99,11 +130,23 @@ export default {
   setup(ctx: any) {
     const attached = new Map<string, string>();
     const cleaned = new Set<string>();
+    const contextLogged = new Set<string>();
+
+    function signatureOf(binding: Binding): string {
+      return [
+        binding.cli ?? "",
+        binding.url ?? "",
+        binding.sessionKey ?? "",
+        binding.runId ?? "",
+        binding.hostRef ?? "",
+        binding.eventLog ?? "",
+      ].join("|");
+    }
 
     function ensureAttached(sessionID: string, binding: Binding): string {
       const cli = binding.cli ?? process.env.RUNEMARK_CLI ?? "runemark";
       const hostRef = binding.hostRef ?? process.env.RUNEMARK_HOST ?? "opencode";
-      const signature = [cli, binding.url ?? "", binding.sessionKey ?? "", binding.runId ?? "", hostRef].join("|");
+      const signature = signatureOf(binding);
       if (attached.get(sessionID) === signature) return "";
       try {
         const env = cliEnv(binding);
@@ -120,9 +163,20 @@ export default {
           });
         }
         attached.set(sessionID, signature);
+        logEvent(binding, "attach_ok", sessionID, {
+          hostRef,
+          url: binding.url ?? null,
+          runId: binding.runId ?? null,
+        });
         return "";
       } catch (error) {
         attached.delete(sessionID);
+        logEvent(binding, "attach_error", sessionID, {
+          hostRef,
+          url: binding.url ?? null,
+          runId: binding.runId ?? null,
+          error: errorMessage(error).slice(0, 500),
+        });
         return errorMessage(error);
       }
     }
@@ -145,8 +199,8 @@ export default {
       const sessionID = event?.sessionID;
       if (!sessionID) return;
       const resolved = resolveBinding(sessionID);
-      if (!resolved.binding) return;
-      if (!resolved.error) ensureAttached(sessionID, resolved.binding);
+      if (!resolved.binding || resolved.error) return;
+      ensureAttached(sessionID, resolved.binding);
       if (!cleaned.has(sessionID)) {
         // Drop any instruction entry written by an older plugin version so the
         // session never sees two runemark context blocks.
@@ -165,15 +219,37 @@ export default {
       const sessionID = event?.sessionID;
       if (!sessionID) return;
       const resolved = resolveBinding(sessionID);
-      if (!resolved.binding) return;
-      const attachError = resolved.error ?? ensureAttached(sessionID, resolved.binding);
+      if (!resolved.binding && !resolved.error) return;
+      if (resolved.error || !resolved.binding) {
+        const message = `Runemark attach failed: ${resolved.error ?? "missing binding"}. Do not use runemark tools; report to the human.`;
+        logEvent(null, "attach_error", sessionID, { error: (resolved.error ?? "missing binding").slice(0, 500) });
+        event.system.push({ type: "text", text: message });
+        return;
+      }
+      const binding = resolved.binding;
+      const attachError = ensureAttached(sessionID, binding);
       let value = "";
       if (attachError) {
         value = `Runemark attach failed: ${attachError}. Do not use runemark tools; report to the human.`;
       } else {
         try {
-          value = readContext(sessionID, resolved.binding);
+          value = readContext(sessionID, binding);
+          const logKey = `${sessionID}|${signatureOf(binding)}`;
+          if (!contextLogged.has(logKey)) {
+            contextLogged.add(logKey);
+            logEvent(binding, "context_ok", sessionID, {
+              hostRef: binding.hostRef ?? process.env.RUNEMARK_HOST ?? "opencode",
+              url: binding.url ?? null,
+              runId: binding.runId ?? null,
+            });
+          }
         } catch (error) {
+          logEvent(binding, "context_error", sessionID, {
+            hostRef: binding.hostRef ?? process.env.RUNEMARK_HOST ?? "opencode",
+            url: binding.url ?? null,
+            runId: binding.runId ?? null,
+            error: errorMessage(error).slice(0, 500),
+          });
           value = `Runemark pointer failed: ${errorMessage(error)}. Do not use runemark tools; report to the human.`;
         }
       }
