@@ -262,8 +262,7 @@ describe("runemark open brief selection", () => {
 
       const result = await env.open(["--brief", brief.id]);
       expect(result.exit).toBe(0);
-      expect(result.call?.argv.slice(0, 3)).toEqual(["--session", "ses_draft_old", "--prompt"]);
-      expect(result.call?.argv.join(" ")).toContain(`Runemark briefing for brief ${brief.id}`);
+      expect(result.call?.argv).toEqual(["--session", "ses_draft_old"]);
       expect(result.call?.env.RUNEMARK_BRIEF_ID).toBe(brief.id);
       expect(result.call?.env.RUNEMARK_HOST).toBe("opencode");
       expect(result.call?.env.RUNEMARK_SESSION_KEY).toBe(reserved.sessionKey);
@@ -302,8 +301,7 @@ describe("runemark open brief selection", () => {
       const result = await env.open(["--brief", brief.id]);
       expect(result.exit).toBe(0);
       expect(result.call?.runId).toBeTruthy();
-      expect(result.call?.argv.slice(0, 3)).toEqual(["--session", "ses_brief_to_run", "--prompt"]);
-      expect(result.call?.argv.join(" ")).toContain("Continue the active run.");
+      expect(result.call?.argv).toEqual(["--session", "ses_brief_to_run"]);
       expect(result.call?.env.RUNEMARK_RUN_ID).toBe(result.call?.runId);
       expect(result.call?.binding?.runId).toBe(result.call?.runId);
       const runs = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);
@@ -334,8 +332,7 @@ describe("runemark open brief selection", () => {
       const second = await env.open(["--brief", brief.id]);
       expect(second.exit).toBe(0);
       expect(second.call?.runId).toBe(runId);
-      expect(second.call?.argv.slice(0, 3)).toEqual(["--session", "ses_run_old", "--prompt"]);
-      expect(second.call?.argv.join(" ")).toContain("Continue the active run.");
+      expect(second.call?.argv).toEqual(["--session", "ses_run_old"]);
       expect(second.call?.env.RUNEMARK_RUN_ID).toBe(runId);
       expect(second.call?.binding?.runId).toBe(runId);
       const runsAfter = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);

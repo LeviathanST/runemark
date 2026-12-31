@@ -67,7 +67,7 @@ Thứ tự ưu tiên:
 ### UC-2b: Mở lại session và host cũ
 
 1. Khi reserve session cho brief đã có session lưu trong `run_sessions` hoặc `agent_sessions`, server chọn resume target theo mô tả ở phần mô hình dữ liệu và trả `resume`. Row `agent_sessions` của session cũ được reuse nên `session_key` giữ nguyên và không vi phạm unique `(host_ref, session_id)`.
-2. `runemark open` dùng `resume.hostRef` làm `RUNEMARK_HOST`, ghi binding file cho `resume.sessionId`, spawn host đó với session id cũ (`opencode --session <sessionId> --prompt <prompt>`) trên server dùng chung, và in `runemark: resuming session <sessionId> (host <hostRef>)`. Prompt vẫn theo trạng thái brief/run hiện tại.
+2. `runemark open` dùng `resume.hostRef` làm `RUNEMARK_HOST`, ghi binding file cho `resume.sessionId`, spawn host đó với session id cũ (`opencode --session <sessionId>`, không truyền `--prompt`) trên server dùng chung, và in `runemark: resuming session <sessionId> (host <hostRef>)`. Không gửi thêm prompt khi resume; context được plugin inject ở model call kế tiếp khi agent nhận context.
 3. Brief chưa có session cũ (lần mở đầu, seed mới, hoặc draft chưa từng attach): lệnh tạo session OpenCode mới qua `opencode api post /api/session` với `location.directory` bằng `cwd`, ghi binding file cho session id đó, rồi spawn `opencode --session <sessionId> --prompt <prompt>`. Không dùng `--standalone`, không tạo server riêng cho từng session.
 4. Brief có session live khác: không có `--takeover` thì trả `brief_busy`. Có `--takeover` thì claim cũ bị expire và tạo session mới (`resume` null) thay vì resume đè lên session đang chạy.
 5. Draft briefing đã có session, brief `ready` chuyển từ briefing sang run, và active run đều resume session gần nhất của brief; run mới ghi `runs.host` bằng host đang dùng.
@@ -116,7 +116,7 @@ Thứ tự ưu tiên:
 | `AC-7` | `runemark open` trong TTY không `--brief`/seed gọi `open-options` và hiện picker gồm brief active/ready/draft kèm review state, nhãn busy, `[+] New brief`; chọn New brief hỏi seed rồi reserve/spawn; cancel không spawn; non-TTY không gọi picker | `bun test test/cli/open-picker.test.ts` và bước thủ công |
 | `AC-8` | Brief đang busy bởi session live khác bị từ chối `brief_busy` ở cả picker và `--brief`/non-TTY, không spawn host; `--takeover` cho phép mở và vô hiệu claim cũ | `bun test test/cli/open-picker.test.ts` |
 | `AC-9` | `open-options` chỉ trả brief chưa dropped/done với review state đúng `new`/`submitted`/`changed`, active run và claim live; thứ tự active, ready, changed, submitted, new và mới cập nhật trước | `bun test test/server/api.test.ts` |
-| `AC-10` | Brief có session cũ trong `agent_sessions` hoặc `run_sessions` được `runemark open` mở lại trên host cũ bằng `--session` và binding file; session mới được tạo qua API, binding bị xóa khi host thoát; reserve trả `resume`, reuse row `agent_sessions` không lỗi unique; draft briefing, briefing sang run mới và active run đều resume; `--takeover` khi session live tạo session mới | `bun test test/session.test.ts` và `bun test test/cli/open.test.ts` |
+| `AC-10` | Brief có session cũ trong `agent_sessions` hoặc `run_sessions` được `runemark open` mở lại trên host cũ bằng `--session` (không kèm `--prompt`) và binding file; session mới được tạo qua API kèm `--prompt`, binding bị xóa khi host thoát; reserve trả `resume`, reuse row `agent_sessions` không lỗi unique; draft briefing, briefing sang run mới và active run đều resume; `--takeover` khi session live tạo session mới | `bun test test/session.test.ts` và `bun test test/cli/open.test.ts` |
 
 ## Câu hỏi mở
 

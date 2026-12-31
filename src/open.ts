@@ -388,7 +388,8 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
       runId,
       projectId: project!.id,
     });
-    const child = Bun.spawn([opencode, "--session", opencodeSessionId, "--prompt", prompt], {
+    const args = resume ? ["--session", opencodeSessionId] : ["--session", opencodeSessionId, "--prompt", prompt];
+    const child = Bun.spawn([opencode, ...args], {
       cwd,
       env,
       stdin: "inherit",
