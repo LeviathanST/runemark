@@ -5,18 +5,24 @@ import {
   type OpenPickerChoice,
   type OpenPickerTone,
 } from "./open-picker-model.ts";
+import { TUI_THEME } from "./tui-theme.ts";
 
 const COLORS = {
-  bg: "#0b1117",
-  panel: "#111a22",
-  highlight: "#16323a",
-  border: "#25404a",
-  accent: "#29a1aa",
-  text: "#dce7ea",
-  dim: "#7b8c96",
-  ok: "#3fb950",
-  warn: "#d29922",
-  bad: "#f85149",
+  bg: TUI_THEME.bg,
+  panel: TUI_THEME.surface,
+  highlight: TUI_THEME.surface2,
+  field: TUI_THEME.field,
+  border: TUI_THEME.line,
+  borderStrong: TUI_THEME.lineStrong,
+  accent: TUI_THEME.accent,
+  text: TUI_THEME.text,
+  textSoft: TUI_THEME.textSoft,
+  dim: TUI_THEME.muted,
+  ok: TUI_THEME.success,
+  warn: TUI_THEME.warn,
+  bad: TUI_THEME.danger,
+  info: TUI_THEME.info,
+  focus: TUI_THEME.focus,
 };
 
 const MAX_VISIBLE = 10;
@@ -28,7 +34,7 @@ export type OpenTuiPickResult =
 
 function toneColor(tone: OpenPickerTone): string {
   if (tone === "ok") return COLORS.ok;
-  if (tone === "accent") return COLORS.accent;
+  if (tone === "accent") return COLORS.info;
   if (tone === "warn") return COLORS.warn;
   if (tone === "bad") return COLORS.bad;
   if (tone === "text") return COLORS.text;
@@ -70,13 +76,13 @@ export async function pickOpenTui(options: {
       height: 3,
       border: true,
       borderStyle: "rounded",
-      borderColor: COLORS.accent,
+      borderColor: COLORS.borderStrong,
       backgroundColor: COLORS.panel,
       paddingX: 1,
       flexDirection: "row",
       justifyContent: "space-between",
     });
-    header.add(new TextRenderable(renderer, { content: "RUNEMARK", fg: COLORS.accent, attributes: TextAttributes.BOLD }));
+    header.add(new TextRenderable(renderer, { content: "RUNEMARK", fg: COLORS.text, attributes: TextAttributes.BOLD }));
     header.add(new TextRenderable(renderer, { content: "open", fg: COLORS.text, attributes: TextAttributes.BOLD }));
     header.add(new TextRenderable(renderer, { content: projectName, fg: COLORS.dim }));
     root.add(header);
@@ -111,7 +117,7 @@ export async function pickOpenTui(options: {
         gap: 1,
         backgroundColor: COLORS.panel,
       });
-      const marker = new TextRenderable(renderer, { content: " ", fg: COLORS.accent, width: 2 });
+      const marker = new TextRenderable(renderer, { content: " ", fg: COLORS.focus, width: 2 });
       const label = new TextRenderable(renderer, { content: "", fg: COLORS.text, flexShrink: 0 });
       const badge = new TextRenderable(renderer, { content: "", fg: COLORS.dim, flexShrink: 0 });
       const meta = new TextRenderable(renderer, {
@@ -164,8 +170,8 @@ export async function pickOpenTui(options: {
       height: 3,
       border: true,
       borderStyle: "rounded",
-      borderColor: COLORS.accent,
-      backgroundColor: COLORS.bg,
+      borderColor: COLORS.focus,
+      backgroundColor: COLORS.field,
       paddingX: 1,
       flexDirection: "row",
       gap: 0,
@@ -214,8 +220,9 @@ export async function pickOpenTui(options: {
         const isSelected = scrollStart + rowIndex === selected;
         row.box.backgroundColor = isSelected ? COLORS.highlight : COLORS.panel;
         row.marker.content = isSelected ? "›" : " ";
+        row.marker.fg = isSelected ? COLORS.focus : COLORS.dim;
         row.label.content = choice.label;
-        row.label.fg = choice.disabled ? COLORS.dim : COLORS.text;
+        row.label.fg = choice.disabled ? COLORS.dim : isSelected ? COLORS.focus : COLORS.text;
         row.label.attributes = isSelected && !choice.disabled ? TextAttributes.BOLD : 0;
         row.badge.content = choice.badge ? `[${choice.badge}]` : "";
         row.badge.fg = choice.disabled ? COLORS.dim : toneColor(choice.tone);
