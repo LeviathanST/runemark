@@ -72,14 +72,14 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 - Migration áp theo thứ tự tăng dần lúc khởi động, mỗi bước trong một transaction riêng.
 - Migration v6 mở `CHECK` của `briefs.status` để nhận `done`; dữ liệu briefs, runs, verify_items và journal giữ nguyên.
 - Migration v7 thêm `excerpt` và `excerpt_line` vào `journal_anchors`; anchor cũ để null.
-- Migration v8 thêm `briefs.submitted_at` nullable và bảng `agent_sessions`; brief cũ có `submitted_at` null, không đổi dữ liệu khác.
+- Migration v9 thêm `briefs.submitted_at` nullable và bảng `agent_sessions`; brief cũ có `submitted_at` null, không đổi dữ liệu khác. Migration tự kiểm cột và bảng đã tồn tại nên áp được cả với DB đang ở version 8 từ nhánh comments hoặc DB đã có sẵn cột/bảng này.
 - Đã áp thì không quay lui tự động. Lý do và cách khôi phục nằm ở backup, thuộc câu hỏi mở bên dưới.
 
 ## Acceptance criteria
 
 | ID | Điều kiện | Cách kiểm |
 |---|---|---|
-| `AC-1` | DB trống khởi tạo lên schema version 8 gồm đủ mười bảng, các unique đã liệt kê, `briefs.status` nhận `done`, `briefs.submitted_at` nullable, `agent_sessions` có `session_key` và `session_id` nullable, `journal_anchors` có `excerpt`, `excerpt_line` | `bun test test/store/schema.test.ts` và `bun test test/store/migrations.test.ts` |
+| `AC-1` | DB trống khởi tạo lên schema version 9 gồm đủ mười bảng, các unique đã liệt kê, `briefs.status` nhận `done`, `briefs.submitted_at` nullable, `agent_sessions` có `session_key` và `session_id` nullable, `journal_anchors` có `excerpt`, `excerpt_line` | `bun test test/store/schema.test.ts` và `bun test test/store/migrations.test.ts` |
 | `AC-2` | Purge một brief xoá brief đó cùng runs, run_sessions, agent_sessions gắn brief, journal rows và verify items của nó, không đụng brief khác | `bun test test/store/purge.test.ts` |
 | `AC-3` | Slug trùng trong cùng project bị từ chối, slug khác project được chấp nhận | `bun test test/store/briefs.test.ts` |
 | `AC-4` | Hai run của cùng brief không có cùng số `attempt` | `bun test test/store/runs.test.ts` |
@@ -91,7 +91,7 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 | `AC-10` | Journal entry có ref đường dẫn ghi anchor hash lúc tạo; đọc lại sau khi file đổi báo `changed`, sau khi file mất báo `missing` | `bun test test/store/anchors.test.ts` |
 | `AC-12` | Ref `path:line` chụp excerpt lúc ghi và đọc lại trả đúng đoạn đã chụp dù file đổi sau đó; ref `path` không chụp nội dung, đọc lại trả nội dung file hiện tại; ref không phải path gồm URL không có nội dung | `bun test test/store/anchors.test.ts` |
 | `AC-11` | Token máy tra ra đúng role human hoặc agent; token đã revoke không tra được | `bun test test/store/machines.test.ts` |
-| `AC-13` | Migration v8 thêm `briefs.submitted_at` null và bảng `agent_sessions`, giữ nguyên dữ liệu cũ; migration lỗi giữa chừng quay lại version trước | `bun test test/store/migrations.test.ts` |
+| `AC-13` | Migration v9 thêm `briefs.submitted_at` null và bảng `agent_sessions`, giữ nguyên dữ liệu cũ, chạy được trên DB version 8 kể cả khi cột/bảng đã tồn tại; migration lỗi giữa chừng quay lại version trước | `bun test test/store/migrations.test.ts` |
 | `AC-14` | `agent_sessions` chặn `session_key` trùng, cho nhiều row `session_id` null, chặn trùng `(host_ref, session_id)` khác null, và lưu được `project_id`/`brief_id` | `bun test test/store/schema.test.ts` |
 
 ## Câu hỏi mở

@@ -206,7 +206,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 | `AC-11` | `POST /api/sessions/reserve` tạo `session_key`; `session attach` gắn `session_id` idempotent; `context` cập nhật `last_seen_at`; brief có session live khác trả `brief_busy`; `--takeover` giải phóng claim cũ; lease hết hạn hoặc `POST /api/sessions/release` thì session không còn live | `bun test test/session.test.ts` và `bun test test/store/schema.test.ts` |
 | `AC-12` | Draft tạo bởi `brief_create` được claim atomic vào session ở lần `context` kế tiếp; claim thất bại hoặc mơ hồ thì pointer không bind brief và yêu cầu human chọn rõ; hai session không cùng giữ một brief live | `bun test test/session.test.ts` |
 | `AC-13` | Pointer wrapping dùng dry-run wrap issues: không issue mới kêu gọi `wrap_request`; có `needs_user` hoặc locked thì kêu gọi human và không giục wrap; chỉ `self_fixable` thì yêu cầu bổ sung evidence; `journal_empty` thì hướng dẫn `journal_add` hoặc human `declareEmpty` | `bun test test/pointer.test.ts` |
-| `AC-14` | `brief_submit` ghi `submitted_at`; `approveBrief` bảo đảm `submitted_at` khác null; sửa brief hoặc verify sau submit/duyệt làm review state thành `changed`; migration lên schema version 8 có `submitted_at` và bảng `agent_sessions` | `bun test test/state/brief-submit.test.ts` và `bun test test/store/migrations.test.ts` |
+| `AC-14` | `brief_submit` ghi `submitted_at`; `approveBrief` bảo đảm `submitted_at` khác null; sửa brief hoặc verify sau submit/duyệt làm review state thành `changed`; migration lên schema version 9 có `submitted_at` và bảng `agent_sessions` | `bun test test/state/brief-submit.test.ts` và `bun test test/store/migrations.test.ts` |
 
 ## Câu hỏi mở
 

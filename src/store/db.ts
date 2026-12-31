@@ -266,11 +266,14 @@ CREATE INDEX idx_briefs_project ON briefs(project_id);
     },
   },
   {
-    version: 8,
+    version: 9,
     up: (db) => {
-      db.exec("ALTER TABLE briefs ADD COLUMN submitted_at TEXT;");
+      const briefColumns = db.query("PRAGMA table_info(briefs)").all() as { name: string }[];
+      if (!briefColumns.some((column) => column.name === "submitted_at")) {
+        db.exec("ALTER TABLE briefs ADD COLUMN submitted_at TEXT;");
+      }
       db.exec(`
-CREATE TABLE agent_sessions (
+CREATE TABLE IF NOT EXISTS agent_sessions (
   session_key TEXT PRIMARY KEY,
   session_id TEXT,
   host_ref TEXT NOT NULL,
@@ -281,8 +284,8 @@ CREATE TABLE agent_sessions (
   UNIQUE (host_ref, session_id)
 );
 
-CREATE INDEX idx_agent_sessions_brief ON agent_sessions(brief_id);
-CREATE INDEX idx_agent_sessions_last_seen ON agent_sessions(last_seen_at);
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_brief ON agent_sessions(brief_id);
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_last_seen ON agent_sessions(last_seen_at);
 `);
     },
   },
