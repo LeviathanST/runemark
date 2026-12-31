@@ -59,7 +59,7 @@ Agent không tự chuyển brief sang `ready` hay `done`. `brief_submit` chỉ n
 
 ### Session claim và lease
 
-- Trước khi spawn host, `runemark open` reserve một row `agent_sessions` với `session_key` sinh ngẫu nhiên, `host_ref`, `project_id` và `brief_id` nếu đã chọn brief.
+- Trước khi spawn host, `runemark open` reserve một row `agent_sessions` với `session_key` sinh ngẫu nhiên, `host_ref`, `project_id` và `brief_id` nếu đã chọn brief. Nếu brief đã có session host cũ trong `run_sessions` hoặc `agent_sessions`, server chọn session gần nhất, reuse row `agent_sessions` tương ứng hoặc tạo row với `session_id` cũ, và trả `resume` để lệnh mở lại session trên host cũ thay vì tạo session mới.
 - Plugin gọi `runemark session attach --key <sessionKey> --session <host session id>` để gắn `session_id` vào row; gọi lặp idempotent.
 - Mỗi lần lấy context, server cập nhật `last_seen_at` của session. Session còn live nếu `last_seen_at` nằm trong lease TTL, mặc định 300 giây, chỉnh bằng `RUNEMARK_SESSION_LEASE_SECONDS`.
 - Brief có session live khác bị coi là busy; `runemark open` từ chối trừ khi có `--takeover`. Khi host process con thoát, `runemark open` gọi `POST /api/sessions/release` để nhả claim ngay; nếu tiến trình bị kill đột ngột, lease hết hạn là lưới đỡ.
@@ -70,7 +70,7 @@ Agent không tự chuyển brief sang `ready` hay `done`. `brief_submit` chỉ n
 Trước khi đi vào từng giai đoạn, đây là các lớp agent có thể nhận:
 
 1. **Global `AGENTS.md` trigger.** `runemark setup` thêm vào `~/.config/opencode/AGENTS.md` dòng: khi user nhắc runemark hoặc session có Runemark context block, load skill `work` trước khi hành động; đọc trạng thái brief/run qua MCP, không tự suy từ chat; không có brief/run thì hỏi. Dòng này nằm ở instruction layer của OpenCode và có ở mọi session.
-2. **Prompt đầu của `runemark open`.** Lệnh spawn `opencode --prompt <prompt>` với một prompt theo trường hợp: seed, draft briefing, hoặc `Continue the active run.`.
+2. **Prompt đầu của `runemark open`.** Lệnh spawn host với một prompt theo trường hợp: seed, draft briefing, hoặc `Continue the active run.`. Nếu brief đã có session host cũ, lệnh spawn `opencode --session <sessionId> --prompt <prompt>` trên host cũ; nếu chưa có thì spawn `opencode --prompt <prompt>` như trước.
 3. **Env của tiến trình host.** `runemark open` đặt `RUNEMARK_URL`, `RUNEMARK_CLI`, `RUNEMARK_SKILL_DIR`, `RUNEMARK_PROJECT_ID`, `RUNEMARK_HOST`, `RUNEMARK_SESSION_KEY`, `RUNEMARK_TOKEN` (agent token). `RUNEMARK_BRIEF_ID` có khi đã chọn brief; `RUNEMARK_RUN_ID` chỉ có khi session gắn với active run. Không có human token trong env.
 4. **Host adapter injection.** Plugin OpenCode chạy khi session có `RUNEMARK_SESSION_KEY` hoặc `RUNEMARK_RUN_ID`. Ở prompt đầu, plugin gọi `runemark session attach` và, với active run, gọi `runemark attach --run <runId> --session <sessionID>` để ghi `run_sessions` và journal attach/resume. Trước mỗi model call, plugin gọi `runemark context --key <sessionKey> --session <host session id> [--run <runId>]`; lệnh dựng ba phần từ server: hard rules trích từ `SKILL.md`, protocol theo phase (`briefing`, `executing`, `wrapping`, thêm `resuming` khi cần), và Runemark context block từ pointer. Toàn bộ nằm ở instruction layer, không bị compaction cắt. Nếu attach hoặc context lỗi, plugin inject cảnh báo rõ và bảo agent không dùng tool runemark cho tới khi human xử lý.
 5. **Skill `work`.** Skill catalog có mô tả `work`; body đầy đủ của `SKILL.md` không tự nạp, nhưng mục `## Hard rules` và protocol theo phase được adapter đọc từ chính các file trong `skills/work` và inject như trên. Agent vẫn dùng skill tool để đọc reference hoặc protocol chi tiết khi cần.
@@ -99,7 +99,7 @@ Trước khi đi vào từng giai đoạn, đây là các lớp agent có thể 
 - `runemark open` resolve project theo `--project`, git remote hoặc root commit, tên project duy nhất, rồi fallback `local:<repo-root>` hoặc `local:<cwd>`. Chi tiết ở [specs/open-selection.md](specs/open-selection.md).
 - Ở terminal TTY, nếu không có `--brief`, seed hay `--project`, lệnh gọi `/api/projects/:id/open-options` và hiện picker các brief hiện có kèm review state, active run, dấu busy nếu session khác đang live, cùng `[+] New brief`. Chọn `[+] New brief` thì lệnh hỏi seed. Non-TTY giữ thứ tự tự động cũ: active run, ready brief, draft brief.
 - Trước khi spawn host, lệnh reserve session qua `POST /api/sessions/reserve` bằng human token. Với brief đã chọn, brief đang bị session khác giữ trả `brief_busy` trừ khi có `--takeover`.
-- Seed briefing reserve session chưa có `brief_id`; draft briefing reserve session với `brief_id`. Lệnh đặt `RUNEMARK_SESSION_KEY` và spawn `opencode --prompt`.
+- Seed briefing reserve session chưa có `brief_id`; draft briefing reserve session với `brief_id`. Nếu draft đã có session cũ, reserve trả `resume`; lệnh đặt `RUNEMARK_SESSION_KEY`, in `runemark: resuming session <id> (host <hostRef>)`, và spawn host cũ với `--session <sessionId>`. Chưa có session cũ thì spawn host mới bằng `--prompt`.
 
 **Agent nhận được:**
 
@@ -133,7 +133,7 @@ Trước khi đi vào từng giai đoạn, đây là các lớp agent có thể 
 
 - Brief `ready` chưa có run active: server gọi `startRun` bằng human token, tạo attempt mới, chụp `brief_snapshot`, ghi journal `run_started`.
 - Brief `ready` đang có run active: dùng lại run đó, không tạo attempt mới.
-- Lệnh reserve session với `brief_id`, gắn `RUNEMARK_RUN_ID`, in `runemark: brief <slug> (<briefId>)`, rồi spawn `opencode --prompt` với prompt `Continue the active run.`.
+- Lệnh reserve session với `brief_id`. Nếu brief đã có session cũ (từ briefing hoặc run trước) trong `agent_sessions` hoặc `run_sessions`, server trả `resume`, lệnh in `runemark: resuming session <id> (host <hostRef>)` và spawn host cũ với `opencode --session <sessionId> --prompt "Continue the active run."`. Nếu chưa có session cũ, lệnh spawn `opencode --prompt` mới. Run mới ghi `runs.host` theo host đang dùng.
 - Khi host process con thoát, lệnh gọi `POST /api/sessions/release` bằng human token để nhả session ngay.
 
 **Agent nhận được:**
@@ -221,11 +221,14 @@ Issue `needs_user` có `itemId` khóa item nhóm agent để agent không tự s
 ### Resume, mở lại, nhiều session
 
 - `runemark open` mở brief đang có active run sẽ dùng lại run đó, không tạo attempt mới.
-- Nếu brief đang có session live khác, picker đánh dấu brief là disabled và `runemark open` trả `brief_busy`; `--takeover` làm hết hạn claim cũ để session mới nhận brief.
-- Mỗi session mới được plugin gọi `session attach` và `attach --run` vào cùng run; `run_sessions` lưu nhiều session id cho một run, còn `agent_sessions` giữ claim/lease phục vụ kiểm busy.
+- Mặc định `runemark open` mở lại session host cũ gần nhất của brief: lấy target theo `attached_at` mới nhất từ `run_sessions` của brief và `agent_sessions` có `session_id`, dùng `host_ref` cũ làm `RUNEMARK_HOST`, và spawn host đó với `--session <id>`. `agent_sessions` row khớp `(host_ref, session_id)` được reuse nên không tạo row trùng unique.
+- Brief chưa từng có session host thì mới tạo session mới. Draft briefing, brief `ready` chuyển sang run, và active run đều resume session gần nhất; khi resume ở run mới, plugin gọi `attach --run` để ghi thêm row `run_sessions` cho session đó.
+- Nếu brief đang có session live khác, picker đánh dấu brief là disabled và `runemark open` trả `brief_busy`; `--takeover` làm hết hạn claim cũ và tạo session mới thay vì resume đè lên session đang chạy.
+- `run_sessions` vẫn lưu nhiều session id cho một run khi có takeover hoặc session cũ từ trước; `agent_sessions` giữ claim/lease phục vụ kiểm busy.
 - Context block được dựng lại theo state hiện tại của run và brief ở mỗi model call, nên session resume vẫn thấy phase mới nhất. Khi brief lệch snapshot, protocol `resuming.md` được thêm vào injection.
 - Không có cơ chế tự gửi message khi human đổi state; agent chỉ thấy khi model call tiếp theo chạy hoặc khi human nhắn.
 - Nếu host thoát bình thường, `runemark open` release session. Nếu tiến trình bị kill đột ngột, session vẫn bị coi là live cho tới khi lease TTL hết hạn, hoặc được giải phóng bằng `--takeover`.
+- Chưa có option tạo session mới hoặc chọn host mới cho brief đã có session; hai option đó nằm trong [roadmap.md](roadmap.md). Bản này chỉ có launcher `opencode`; target có host khác báo lỗi rõ.
 
 ### Sửa brief sau gate
 
@@ -248,6 +251,7 @@ Issue `needs_user` có `itemId` khóa item nhóm agent để agent không tự s
 - `abandonRun` có trong state machine nhưng chưa có route HTTP hay nút trên panel.
 - Chưa lưu focus verify item mà agent đang làm; pointer gợi ý item đầu tiên theo thứ tự ưu tiên.
 - Chỉ mục `## Hard rules` của `SKILL.md` và protocol theo phase được tự inject; reference chi tiết vẫn đọc qua skill tool hoặc MCP khi cần.
+- `runemark open` luôn mở lại session gần nhất của brief, kể cả khi brief vừa tạo run mới; chưa có lựa chọn tạo session mới độc lập hoặc đổi sang host mới, xem [roadmap.md](roadmap.md).
 
 ## Nguồn
 

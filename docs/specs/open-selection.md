@@ -3,7 +3,7 @@ serve-purpose: Luật chọn project, chọn brief của `runemark open`, picker
 status: implemented
 decided-by: LeviathanST
 decided-on: 2026-12-23
-updated-on: 2026-12-30
+updated-on: 2026-12-31
 related-docs:
   - docs/decisions.md
   - docs/architecture.md
@@ -17,12 +17,12 @@ related-docs:
 
 ## Mục tiêu
 
-`runemark open` là đường human mở session làm việc với runemark từ terminal. Lệnh tự resolve project, hiện picker các brief hiện có cùng `[+] New brief` trước khi spawn host, reserve session và gắn session vào brief/run để host adapter inject Runemark context block. Lệnh cũng là đường duy nhất để mở run cho agent. Chọn nhầm brief, để hai session cùng chạy một brief, hoặc để agent tự gọi `run_start` làm run chạy mà session không được attach và không có context block.
+`runemark open` là đường human mở session làm việc với runemark từ terminal. Lệnh tự resolve project, hiện picker các brief hiện có cùng `[+] New brief` trước khi spawn host, reserve session, mở lại session/host cũ nếu brief đã có, và gắn session vào brief/run để host adapter inject Runemark context block. Lệnh cũng là đường duy nhất để mở run cho agent. Chọn nhầm brief, để hai session cùng chạy một brief, hoặc để agent tự gọi `run_start` làm run chạy mà session không được attach và không có context block.
 
 ## Phạm vi
 
-- Trong: resolve project theo `--project`, git remote/rootCommit, tên duy nhất, `local:<path>`; picker brief + `[+] New brief` khi chạy tương tác; cờ `--project`, `--brief`, `--takeover`, seed; reserve session trước khi spawn; kiểm session live/busy; `startRun` chỉ nhận actor human; bỏ tool MCP `run_start` còn 11 tool; cập nhật README, RECIPE, docs/skills, skills/work/reference/tools.md.
-- Ngoài: không thêm nút mở run trên panel; không đổi luật một brief tối đa một run chưa wrap (D26); không đổi cách plugin attach session; không đổi contract MCP tool khác; không thêm bảng/chức năng quản lý project trên panel; positional seed giữ nguyên cách tạo briefing.
+- Trong: resolve project theo `--project`, git remote/rootCommit, tên duy nhất, `local:<path>`; picker brief + `[+] New brief` khi chạy tương tác; cờ `--project`, `--brief`, `--takeover`, seed; reserve session trước khi spawn; mở lại session/host cũ đã lưu khi brief đã có; kiểm session live/busy; `startRun` chỉ nhận actor human; bỏ tool MCP `run_start` còn 11 tool; cập nhật README, RECIPE, docs/skills, skills/work/reference/tools.md.
+- Ngoài: không thêm nút mở run trên panel; không đổi luật một brief tối đa một run chưa wrap (D26); không thêm option tạo session mới hoặc chọn host mới cho brief đã có session, hai option đó để [roadmap](../roadmap.md) làm sau; không đổi contract MCP tool khác; không thêm bảng/chức năng quản lý project trên panel; positional seed giữ nguyên cách tạo briefing.
 
 ## Mô hình dữ liệu
 
@@ -33,6 +33,7 @@ related-docs:
   - `submitted`: `submitted_at` khác null và `updated_at <= submitted_at`.
   - `changed`: `submitted_at` khác null và `updated_at > submitted_at`.
 - Một session là `live` nếu `last_seen_at >= now - lease_ttl`; brief là `busy` nếu có session live khác trỏ tới `brief_id` đó.
+- Resume target của brief là session gần nhất theo `attached_at` trong hai nguồn: `agent_sessions` của brief có `session_id` khác null, và `run_sessions` của các run thuộc brief; `host_ref` lấy theo row, fallback `opencode` nếu rỗng. Nếu brief đã có session cũ, reserve trả `resume: { sessionId, hostRef }` và reuse row `agent_sessions` khớp `(host_ref, session_id)` nếu có, cập nhật `brief_id`, `attached_at`, `last_seen_at`; nếu chưa có row thì tạo row mới với `session_id` và `host_ref` của target.
 
 ## Luồng chính
 
@@ -63,6 +64,15 @@ Thứ tự ưu tiên:
 6. Chọn `[+] New brief`: hỏi seed một dòng. Seed rỗng hoặc cancel thì thoát 0, không tạo project/brief/session và không spawn host. Seed hợp lệ: tạo project nếu cần, reserve session với project và `briefId` null, spawn host bằng prompt seed.
 7. Sau khi chọn xong lệnh reserve session qua `POST /api/sessions/reserve` bằng human token để lấy `session_key` trước khi spawn host, rồi truyền env theo host-adapter-contract.
 
+### UC-2b: Mở lại session và host cũ
+
+1. Khi reserve session cho brief đã có session lưu trong `run_sessions` hoặc `agent_sessions`, server chọn resume target theo mô tả ở phần mô hình dữ liệu và trả `resume`. Row `agent_sessions` của session cũ được reuse nên `session_key` giữ nguyên và không vi phạm unique `(host_ref, session_id)`.
+2. `runemark open` dùng `resume.hostRef` làm `RUNEMARK_HOST`, spawn host đó với session id cũ (`opencode --session <sessionId> --prompt <prompt>`), và in `runemark: resuming session <sessionId> (host <hostRef>)`. Prompt vẫn theo trạng thái brief/run hiện tại.
+3. Brief chưa có session cũ (lần mở đầu, seed mới, hoặc draft chưa từng attach) spawn host mới như cũ, không truyền `--session`.
+4. Brief có session live khác: không có `--takeover` thì trả `brief_busy`. Có `--takeover` thì claim cũ bị expire và tạo session mới (`resume` null) thay vì resume đè lên session đang chạy.
+5. Draft briefing đã có session, brief `ready` chuyển từ briefing sang run, và active run đều resume session gần nhất của brief; run mới ghi `runs.host` bằng host đang dùng.
+6. Bản này chỉ có launcher `opencode`; nếu host cũ không phải `opencode` thì lệnh báo lỗi rõ. Chọn host mới hoặc tạo session mới là option để sau trong roadmap.
+
 ### UC-3: `runemark open` không tương tác hoặc có tham số trực tiếp
 
 1. Có `--brief <slug|id>`: resolve project theo UC-1, tìm brief trong project khớp id hoặc slug. Không có brief khớp, brief `dropped` hoặc `done`: thoát mã khác 0, không spawn host. Brief đang busy bởi session live khác: trả `brief_busy` trừ khi `--takeover`. `--brief` cùng seed bị từ chối, thoát mã khác 0, không spawn host.
@@ -85,8 +95,8 @@ Thứ tự ưu tiên:
   - Dòng `runemark: brief <slug> (<briefId>)` in ra stdout trước khi host chạy khi brief đã được chọn.
   - Picker chỉ chạy khi TTY, không `--brief`, không seed. Hủy picker thoát 0, không spawn host.
 - API mới: `GET /api/projects/:projectId/open-options` (human token) trả:
-  `{ project: { id, name }, briefs: [{ id, slug, status, reviewState, activeRun: { id, attempt } | null, claim: { live: boolean, sessionId: string | null, hostRef: string, lastSeenAt: string } | null }] }`, chỉ gồm brief chưa `dropped`/`done`.
-- Session: `runemark open` gọi `POST /api/sessions/reserve` theo host-adapter-contract trước khi spawn; truyền `RUNEMARK_SESSION_KEY` cho host.
+  `{ project: { id, name }, briefs: [{ id, slug, status, reviewState, activeRun: { id, attempt } | null, claim: { live: boolean, sessionId: string | null, hostRef: string, lastSeenAt: string } | null, resume: { sessionId, hostRef } | null }] }`, chỉ gồm brief chưa `dropped`/`done`.
+- Session: `runemark open` gọi `POST /api/sessions/reserve` theo host-adapter-contract trước khi spawn; response gồm `{ sessionKey, session, resume: { sessionId, hostRef } | null }`; truyền `RUNEMARK_SESSION_KEY` cho host.
 - `startRun(briefId, actor, meta?)`: `actor.kind === "human"` bắt buộc; sai trả `StateError` `code=human_only`, `kind=needs_user`, message nêu `runemark open --brief <briefId>`.
 - MCP tool list có 11 tool, không có `run_start`. `POST /api/tools/run_start` trả 404 `unknown tool`.
 - `POST /api/runs`: giữ route hiện tại; agent token gọi trả `human_only`.
@@ -105,6 +115,7 @@ Thứ tự ưu tiên:
 | `AC-7` | `runemark open` trong TTY không `--brief`/seed gọi `open-options` và hiện picker gồm brief active/ready/draft kèm review state, nhãn busy, `[+] New brief`; chọn New brief hỏi seed rồi reserve/spawn; cancel không spawn; non-TTY không gọi picker | `bun test test/cli/open-picker.test.ts` và bước thủ công |
 | `AC-8` | Brief đang busy bởi session live khác bị từ chối `brief_busy` ở cả picker và `--brief`/non-TTY, không spawn host; `--takeover` cho phép mở và vô hiệu claim cũ | `bun test test/cli/open-picker.test.ts` |
 | `AC-9` | `open-options` chỉ trả brief chưa dropped/done với review state đúng `new`/`submitted`/`changed`, active run và claim live; thứ tự active, ready, changed, submitted, new và mới cập nhật trước | `bun test test/server/api.test.ts` |
+| `AC-10` | Brief có session cũ trong `agent_sessions` hoặc `run_sessions` được `runemark open` mở lại trên host cũ bằng `--session`; reserve trả `resume`, reuse row `agent_sessions` không lỗi unique; draft briefing, briefing sang run mới và active run đều resume; không có session cũ thì spawn mới không `--session`; `--takeover` khi session live tạo session mới | `bun test test/session.test.ts` và `bun test test/cli/open.test.ts` |
 
 ## Câu hỏi mở
 

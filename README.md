@@ -31,7 +31,7 @@ runemark open --project <name|id> [--takeover]
 
 `runemark open` resolves the project from `--project`, the git remote or root commit, a unique project name, or a local path fallback. In a terminal with no `--brief`, seed or `--project`, it shows a picker of project briefs with review state, active run and live session markers plus `[+] New brief` before spawning `opencode`. `--takeover` opens a brief that already has a live session. Non-interactive invocations keep the previous automatic selection order.
 
-`open --brief <slug|id>` opens the chosen brief in the current project: a draft brief gets a briefing session, a ready brief gets a run (or continues its unwrapped run) and an OpenCode session with the Runemark context block. `open <seed>` starts an OpenCode briefing session with the project id and seed. Every run is opened by the human; agents cannot start one. The server and panel run at `http://127.0.0.1:7878` after setup.
+`open --brief <slug|id>` opens the chosen brief in the current project: a draft brief gets a briefing session, a ready brief gets a run (or continues its unwrapped run) and an OpenCode session with the Runemark context block. If the brief already has a stored host session, open resumes that session on its recorded host with OpenCode `--session` instead of starting a new one. `open <seed>` starts a new OpenCode briefing session with the project id and seed. Every run is opened by the human; agents cannot start one. The server and panel run at `http://127.0.0.1:7878` after setup.
 
 The `runemark mcp` command is the stdio MCP server configured in OpenCode. It reads the agent token and talks to the local HTTP server.
 
@@ -40,7 +40,7 @@ The `runemark mcp` command is the stdio MCP server configured in OpenCode. It re
 | Command | Purpose |
 |---|---|
 | `runemark setup` | Install tokens, OpenCode integration, MCP config and user service |
-| `runemark open [--brief <slug\|id>] [--project <name\|id>] [--takeover] [seed]` | Resolve the project, pick a brief or seed, start/continue a run and reserve the OpenCode session |
+| `runemark open [--brief <slug\|id>] [--project <name\|id>] [--takeover] [seed]` | Resolve the project, pick a brief or seed, resume its old host session or start a new one, and run |
 | `runemark doctor` | Check database, tokens, server, OpenCode integration and service |
 | `runemark serve` | Run the HTTP server and panel |
 | `runemark mcp` | Run the stdio MCP server |

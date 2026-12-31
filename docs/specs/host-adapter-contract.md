@@ -1,7 +1,7 @@
 ---
 serve-purpose: Hợp đồng host adapter để agent luôn nhận luật, context và binding của runemark trên mọi host
 status: draft
-updated-on: 2026-12-30
+updated-on: 2026-12-31
 related-docs:
   - RECIPE.md
   - docs/architecture.md
@@ -57,7 +57,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 ### UC-1: `runemark open` reserve session và truyền ngữ cảnh cho host
 
 1. `runemark open` chọn project và brief theo [open-selection.md](open-selection.md).
-2. Trước khi spawn host, lệnh gọi `POST /api/sessions/reserve` bằng human token với `hostRef`, `projectId`, `briefId` nếu đã chọn. Server tạo `session_key`, ghi row `agent_sessions` với `session_id` null, `attached_at` và `last_seen_at` bằng hiện tại. Nếu brief đang có session live khác, server trả `brief_busy` trừ khi lệnh có `--takeover`.
+2. Trước khi spawn host, lệnh gọi `POST /api/sessions/reserve` bằng human token với `hostRef`, `projectId`, `briefId` nếu đã chọn. Nếu brief đã có session cũ trong `run_sessions` hoặc `agent_sessions` và không có session live khác, server reuse row `agent_sessions` khớp `(host_ref, session_id)` hoặc tạo row với `session_id` cũ, rồi trả `resume: { sessionId, hostRef }`. Nếu không có session cũ, server tạo `session_key` và row `agent_sessions` với `session_id` null. Nếu brief đang có session live khác, server trả `brief_busy` trừ khi lệnh có `--takeover`; với `--takeover`, claim cũ bị expire và `resume` là null để tạo session mới.
 3. Lệnh đặt env:
    - `RUNEMARK_URL`, `RUNEMARK_CLI`, `RUNEMARK_SKILL_DIR` (đường dẫn tuyệt đối tới `skills/work` của package runemark).
    - `RUNEMARK_PROJECT_ID` luôn có khi session mở từ runemark.
@@ -67,8 +67,9 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
    - `RUNEMARK_SESSION_KEY` khoá session vừa reserve.
    - Token: host adapter và MCP dùng agent token; không truyền human token. Không ghi token vào prompt, context block hay log.
 4. Prompt đầu giữ nguyên: briefing prompt cho draft/seed, `Continue the active run.` cho ready run.
-5. Session mở bình thường, không qua `runemark open`, không có các env trên; adapter không inject Runemark context block và MCP từ chối tool call theo UC-5.
-6. Sau khi host process con thoát, lệnh gọi `POST /api/sessions/release` để trả claim về trạng thái không live.
+5. Nếu `resume` khác null, lệnh spawn host cũ với session id cũ (`opencode --session <sessionId> --prompt <prompt>`), đặt `RUNEMARK_HOST` theo `resume.hostRef`, và in `runemark: resuming session <sessionId> (host <hostRef>)`. Nếu `resume` null, spawn host mới không truyền cờ session.
+6. Session mở bình thường, không qua `runemark open`, không có các env trên; adapter không inject Runemark context block và MCP từ chối tool call theo UC-5.
+7. Sau khi host process con thoát, lệnh gọi `POST /api/sessions/release` để trả claim về trạng thái không live.
 
 ### UC-2: Host tự nạp skill và protocol theo phase
 
@@ -162,12 +163,13 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 
 ### UC-8: Session reserve, attach, claim draft và lease
 
-1. `POST /api/sessions/reserve` (human token): kiểm tra project và brief nếu có; nếu brief có session khác đang live thì trả `brief_busy`, `kind=needs_user` trừ khi yêu cầu `--takeover`. Với `--takeover`, các session live cũ trên brief bị đánh dấu hết hạn (hoặc xóa) trước khi tạo row mới. Trả `session_key`.
+1. `POST /api/sessions/reserve` (human token): kiểm tra project và brief nếu có; nếu brief có session khác đang live thì trả `brief_busy`, `kind=needs_user` trừ khi yêu cầu `--takeover`. Với `--takeover`, các session live cũ trên brief bị đánh dấu hết hạn (hoặc xóa) trước khi tạo row mới và không resume session live đó. Không có session live: tìm resume target gần nhất theo `attached_at` từ `run_sessions` của brief và `agent_sessions` có `session_id` khác null; reuse row `agent_sessions` khớp `(host_ref, session_id)` hoặc tạo row mới với `session_id`/`host_ref` của target, cập nhật `attached_at`/`last_seen_at`; trả `session_key` và `resume: { sessionId, hostRef } | null`.
 2. `runemark session attach --key <sessionKey> --session <host session id> --host-ref <host>` (agent token): tìm row theo `session_key`; nếu thiếu hoặc đã hết hạn trả `session_invalid`; gắn `session_id`, cập nhật `last_seen_at`. Gọi lặp idempotent.
 3. `runemark context --key <sessionKey> --session <host session id> [--run <runId>]` (agent token): cập nhật `last_seen_at`; xác nhận `session_id` khớp; nếu row chưa có `brief_id` và project có draft brief chưa bị session live nào claim, tạo sau `attached_at` của row, server claim draft mới nhất một cách atomic vào `brief_id`. Nếu session đã có `brief_id` hoặc `--run` chỉ tới run hợp lệ thuộc brief, trả pointer tương ứng.
 4. Draft brief được tạo bởi `brief_create` ban đầu chưa có `brief_id` trong session; nó được claim ở lần `context` kế tiếp. Nếu nhiều draft mới cùng lúc và claim không rõ ràng, session giữ trạng thái chưa có brief và pointer yêu cầu human hoặc lệnh chọn brief rõ ràng.
 5. Session lease hết hạn thì không còn tính là live và có thể bị bỏ qua khi kiểm busy; row hết hạn được dọn khi reserve/attach/touch hoặc theo lần đọc options.
 6. Sau khi host process con thoát, `runemark open` gọi `POST /api/sessions/release` bằng human token cho `session_key` vừa reserve để đánh dấu session không còn live ngay, không phải chờ hết lease. Nếu `runemark open` hoặc host bị kill đột ngột, lease TTL là lưới đỡ.
+7. Chỉ host `opencode` có launcher trong bản này; resume target có `host_ref` khác `opencode` trả lỗi rõ trước khi spawn. Chọn host mới hoặc tạo session mới là option để sau trong [roadmap](../roadmap.md).
 
 ## Hợp đồng API / interface
 
@@ -179,11 +181,11 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
   - `runemark attach --run <runId> --session <sessionId> --host-ref <host>`: ghi `run_sessions` và journal attach/resume.
   - `runemark open ...`: xem [open-selection.md](open-selection.md); reserve session trước khi spawn host.
 - Server API:
-  - `POST /api/sessions/reserve`: body `{ hostRef, projectId, briefId?, takeover? }`, human token; trả `{ sessionKey, session }`.
+  - `POST /api/sessions/reserve`: body `{ hostRef, projectId, briefId?, takeover? }`, human token; trả `{ sessionKey, session, resume: { sessionId, hostRef } | null }`.
   - `POST /api/sessions/attach`: body `{ key, sessionId, hostRef? }`, agent token; trả session row.
   - `POST /api/sessions/context`: body `{ key, sessionId, runId? }`, agent token; cập nhật lease và trả pointer/context data (phase, changed, pointer, briefId, runId).
   - `POST /api/sessions/release`: body `{ key }`, human token; giải phóng claim của session vừa thoát để mở lại cùng brief ngay mà không cần chờ lease.
-  - `GET /api/projects/:projectId/open-options`: dùng bởi picker của `runemark open`; trả danh sách brief kèm `reviewState`, active run và session live đang giữ brief. Chi tiết thuộc [open-selection.md](open-selection.md).
+  - `GET /api/projects/:projectId/open-options`: dùng bởi picker của `runemark open`; trả danh sách brief kèm `reviewState`, active run, session live đang giữ brief và `resume` target. Chi tiết thuộc [open-selection.md](open-selection.md).
 - Error mới: `brief_busy`, `session_invalid`, `session_expired` đều `kind=needs_user` với message nêu session/brief liên quan.
 - MCP server kiểm binding scope từ env trước khi gọi server. Lỗi binding dùng `code=binding_missing` hoặc `code=binding_mismatch`, `kind=needs_user`, message kèm next action.
 - Host adapter inject hai phần vào system prompt hoặc instructions: phần tự nạp skill/protocol theo phase và Runemark context block từ pointer. Cả hai dựng lại mỗi model call và sau compaction/resume.
@@ -207,6 +209,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 | `AC-12` | Draft tạo bởi `brief_create` được claim atomic vào session ở lần `context` kế tiếp; claim thất bại hoặc mơ hồ thì pointer không bind brief và yêu cầu human chọn rõ; hai session không cùng giữ một brief live | `bun test test/session.test.ts` |
 | `AC-13` | Pointer wrapping dùng dry-run wrap issues: không issue mới kêu gọi `wrap_request`; có `needs_user` hoặc locked thì kêu gọi human và không giục wrap; chỉ `self_fixable` thì yêu cầu bổ sung evidence; `journal_empty` thì hướng dẫn `journal_add` hoặc human `declareEmpty` | `bun test test/pointer.test.ts` |
 | `AC-14` | `brief_submit` ghi `submitted_at`; `approveBrief` bảo đảm `submitted_at` khác null; sửa brief hoặc verify sau submit/duyệt làm review state thành `changed`; migration lên schema version 9 có `submitted_at` và bảng `agent_sessions` | `bun test test/state/brief-submit.test.ts` và `bun test test/store/migrations.test.ts` |
+| `AC-15` | Brief có session cũ được resume trên host cũ bằng `--session`, row `agent_sessions` được reuse không vi phạm unique, run mới ghi host cũ, và `--takeover` trên session live tạo session mới | `bun test test/session.test.ts` và `bun test test/cli/open.test.ts` |
 
 ## Câu hỏi mở
 
