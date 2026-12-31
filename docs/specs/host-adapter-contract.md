@@ -67,7 +67,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
    - `RUNEMARK_SESSION_KEY` khoá session vừa reserve.
    - Token: host adapter và MCP dùng agent token; không truyền human token. Không ghi token vào prompt, context block hay log.
 4. Prompt đầu giữ nguyên: briefing prompt cho draft/seed, `Continue the active run.` cho ready run.
-5. Nếu `resume` khác null, lệnh spawn host cũ với session id cũ (`opencode --session <sessionId> --prompt <prompt>`), đặt `RUNEMARK_HOST` theo `resume.hostRef`, và in `runemark: resuming session <sessionId> (host <hostRef>)`. Nếu `resume` null, spawn host mới không truyền cờ session.
+5. Nếu `resume` khác null, lệnh spawn host cũ với session id cũ (`opencode --standalone --session <sessionId> --prompt <prompt>`), đặt `RUNEMARK_HOST` theo `resume.hostRef`, và in `runemark: resuming session <sessionId> (host <hostRef>)`. Nếu `resume` null, spawn host mới không truyền cờ session (`opencode --standalone --prompt <prompt>`). `--standalone` bảo đảm plugin OpenCode chạy trong private server nhận được env `RUNEMARK_*` của session thay vì background server không có env đó.
 6. Session mở bình thường, không qua `runemark open`, không có các env trên; adapter không inject Runemark context block và MCP từ chối tool call theo UC-5.
 7. Sau khi host process con thoát, lệnh gọi `POST /api/sessions/release` để trả claim về trạng thái không live.
 

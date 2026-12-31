@@ -351,7 +351,12 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
       throw new Error(`Unsupported host "${hostName}": only opencode can be reopened for now`);
     }
     const opencode = options.opencodeBin ?? process.env.RUNEMARK_OPENCODE_BIN ?? "opencode";
-    const args = resume ? ["--session", resume.sessionId, "--prompt", prompt] : ["--prompt", prompt];
+    const args = [
+      "--standalone",
+      ...(resume ? ["--session", resume.sessionId] : []),
+      "--prompt",
+      prompt,
+    ];
     const child = Bun.spawn([opencode, ...args], {
       cwd,
       env,

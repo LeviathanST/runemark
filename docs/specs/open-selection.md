@@ -67,8 +67,8 @@ Thứ tự ưu tiên:
 ### UC-2b: Mở lại session và host cũ
 
 1. Khi reserve session cho brief đã có session lưu trong `run_sessions` hoặc `agent_sessions`, server chọn resume target theo mô tả ở phần mô hình dữ liệu và trả `resume`. Row `agent_sessions` của session cũ được reuse nên `session_key` giữ nguyên và không vi phạm unique `(host_ref, session_id)`.
-2. `runemark open` dùng `resume.hostRef` làm `RUNEMARK_HOST`, spawn host đó với session id cũ (`opencode --session <sessionId> --prompt <prompt>`), và in `runemark: resuming session <sessionId> (host <hostRef>)`. Prompt vẫn theo trạng thái brief/run hiện tại.
-3. Brief chưa có session cũ (lần mở đầu, seed mới, hoặc draft chưa từng attach) spawn host mới như cũ, không truyền `--session`.
+2. `runemark open` dùng `resume.hostRef` làm `RUNEMARK_HOST`, spawn host đó với session id cũ (`opencode --standalone --session <sessionId> --prompt <prompt>`), và in `runemark: resuming session <sessionId> (host <hostRef>)`. Prompt vẫn theo trạng thái brief/run hiện tại.
+3. Brief chưa có session cũ (lần mở đầu, seed mới, hoặc draft chưa từng attach) spawn host mới như cũ (`opencode --standalone --prompt <prompt>`), không truyền `--session`. `--standalone` bắt buộc để plugin chạy trong private server nhận env `RUNEMARK_*` của session; không nối vào background OpenCode server dùng chung.
 4. Brief có session live khác: không có `--takeover` thì trả `brief_busy`. Có `--takeover` thì claim cũ bị expire và tạo session mới (`resume` null) thay vì resume đè lên session đang chạy.
 5. Draft briefing đã có session, brief `ready` chuyển từ briefing sang run, và active run đều resume session gần nhất của brief; run mới ghi `runs.host` bằng host đang dùng.
 6. Bản này chỉ có launcher `opencode`; nếu host cũ không phải `opencode` thì lệnh báo lỗi rõ. Chọn host mới hoặc tạo session mới là option để sau trong roadmap.
