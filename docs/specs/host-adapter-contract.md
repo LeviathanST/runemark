@@ -63,6 +63,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
    - `RUNEMARK_PROJECT_ID` luôn có khi session mở từ runemark.
    - `RUNEMARK_BRIEF_ID` khi đã có brief (draft briefing hoặc active run).
    - `RUNEMARK_RUN_ID` khi session gắn với run.
+   - `RUNEMARK_PHASE` là `run` khi có `RUNEMARK_RUN_ID`, còn lại `briefing`.
    - `RUNEMARK_HOST` tên host (`opencode`, `dsh-tui`).
    - `RUNEMARK_SESSION_KEY` khoá session vừa reserve.
    - Token: host adapter và MCP dùng agent token; không truyền human token. Không ghi token vào prompt, context block hay log.
@@ -133,10 +134,10 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 
 ### UC-5: Binding ở MCP
 
-1. Tiến trình MCP server nhận binding scope qua env (`RUNEMARK_PROJECT_ID`, `RUNEMARK_BRIEF_ID`, `RUNEMARK_RUN_ID`, `RUNEMARK_PHASE`). Nếu host không truyền được env cho MCP server, adapter phải bảo đảm cơ chế tương đương và ghi rõ trong docs; mặc định không mở tool ngoài scope.
-2. Không có binding scope: mọi tool MCP trả lỗi `binding_missing` với `kind=needs_user`, message nêu chạy `runemark open`.
-3. Scope briefing: chỉ gọi được tool tạo, sửa hoặc submit brief trong project/brief đã bind; không gọi `run_get`, `run_list`, `journal_*`, `verify_update`, `wrap_request`.
-4. Scope run: `run_get`, `run_list`, `journal_*`, `verify_update`, `wrap_request` chỉ nhận đúng `briefId`/`runId` đã bind; input khác trả `binding_mismatch` với `kind=needs_user`, không đổi dữ liệu. `brief_get` chỉ đọc đúng brief đã bind.
+1. Tiến trình MCP server nhận binding scope qua env (`RUNEMARK_PROJECT_ID`, `RUNEMARK_BRIEF_ID`, `RUNEMARK_RUN_ID`, `RUNEMARK_PHASE`) nếu host truyền được. Với OpenCode V2, nơi MCP server chạy dùng chung theo project không có env theo session, adapter dùng cơ chế tương đương: OpenCode gửi session id của lượt gọi trong `params._meta["ai.opencode/sessionID"]`; MCP server chuyển thành header `x-runemark-host-session` tới Runemark server, server tra row `agent_sessions` đang live theo `session_id` để suy ra project, brief và active run. Scope từ env cũng được MCP server gửi qua các header `x-runemark-project-id`, `x-runemark-brief-id`, `x-runemark-run-id`, `x-runemark-phase` để server kiểm tra lại quan hệ project/brief/run. Mặc định không mở tool ngoài scope.
+2. Không có binding scope (không có env hợp lệ, không có `_meta` session id, hoặc session không có trong `agent_sessions` hay đã hết lease): mọi tool MCP trả lỗi `binding_missing` với `kind=needs_user`, message nêu chạy `runemark open`. MCP server từ chối tại chỗ nếu thiếu cả env lẫn `_meta`; server trả `binding_missing` nếu header session không phân giải được.
+3. Scope briefing: chỉ gọi được tool brief trong project/brief đã bind (`brief_create` khi chưa bind brief, `brief_get`/`brief_update`/`brief_submit` đúng brief đã bind, `brief_list` lọc theo project đã bind); không gọi `run_get`, `run_list`, `journal_*`, `verify_update`, `wrap_request`.
+4. Scope run: `run_get`, `run_list`, `journal_*`, `verify_update`, `wrap_request` chỉ nhận đúng `briefId`/`runId` đã bind; input khác trả `binding_mismatch` với `kind=needs_user`, không đổi dữ liệu. `brief_get` chỉ đọc đúng brief đã bind; `verify_update` kiểm item thuộc brief đã bind; `brief_create` và `brief_submit` không mở trong scope run.
 5. Mọi lỗi binding trả `code`, `kind`, `message` có next action, không lộ dữ liệu của run hoặc brief khác.
 6. Agent không được cầm token để gọi HTTP API trực tiếp vòng qua MCP. Adapter ưu tiên chỉ cấp agent token cho MCP và plugin; nếu host đặt token trong env của shell agent, ghi rõ residual risk trong docs và eval.
 
@@ -175,7 +176,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 
 ## Hợp đồng API / interface
 
-- Env do `runemark open` đặt cho host: `RUNEMARK_URL`, `RUNEMARK_CLI`, `RUNEMARK_SKILL_DIR`, `RUNEMARK_PROJECT_ID`, `RUNEMARK_BRIEF_ID` khi có, `RUNEMARK_RUN_ID` khi có, `RUNEMARK_HOST`, `RUNEMARK_SESSION_KEY`. Không có `RUNEMARK_HUMAN_TOKEN`.
+- Env do `runemark open` đặt cho host: `RUNEMARK_URL`, `RUNEMARK_CLI`, `RUNEMARK_SKILL_DIR`, `RUNEMARK_PROJECT_ID`, `RUNEMARK_BRIEF_ID` khi có, `RUNEMARK_RUN_ID` khi có, `RUNEMARK_PHASE` (`briefing` hoặc `run`), `RUNEMARK_HOST`, `RUNEMARK_SESSION_KEY`. Không có `RUNEMARK_HUMAN_TOKEN`.
 - CLI:
   - `runemark session attach --key <sessionKey> --session <sessionId> --host-ref <host>`.
   - `runemark context --key <sessionKey> --session <sessionId> [--run <runId>]`: trả injected context đầy đủ cho session.
@@ -191,7 +192,7 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
   - `GET /api/projects/:projectId/open-options`: dùng bởi picker của `runemark open`; trả danh sách brief kèm `reviewState`, active run, session live đang giữ brief và `resume` target. Chi tiết thuộc [open-selection.md](open-selection.md).
 - Binding OpenCode: `runemark open` tạo session mới qua `opencode api post /api/session` với `{ location: { directory } }`, ghi file `0600` `<bindingDir>/<encodeURIComponent(sessionId)>.json` chứa `url`, `tokenFile`, `cli`, `skillDir`, `sessionKey`, `hostRef`, `briefId`, `runId`, `projectId`, `eventLog`, spawn `opencode --session <sessionId> --prompt <prompt>` trên server dùng chung, xóa binding sau khi host thoát. Plugin đọc binding file theo `sessionID` trong hook `prompt`/`context`, fallback env khi không có file. `RUNEMARK_BINDING_DIR` đổi thư mục binding; mặc định `~/.local/share/runemark/bindings`. `eventLog` trỏ tới adapter event log chung; mặc định `<data dir>/adapter-events.jsonl`.
 - Error mới: `brief_busy`, `session_invalid`, `session_expired` đều `kind=needs_user` với message nêu session/brief liên quan.
-- MCP server kiểm binding scope từ env trước khi gọi server. Lỗi binding dùng `code=binding_missing` hoặc `code=binding_mismatch`, `kind=needs_user`, message kèm next action.
+- MCP server kiểm binding scope từ env hoặc `_meta["ai.opencode/sessionID"]` trước khi gọi server; route `POST /api/tools/:name` nhận header scope/session và server enforce trước khi chạy tool. Lỗi binding dùng `code=binding_missing` hoặc `code=binding_mismatch`, `kind=needs_user`, message kèm next action.
 - Host adapter inject hai phần vào system prompt hoặc instructions: phần tự nạp skill/protocol theo phase và Runemark context block từ pointer. Cả hai dựng lại mỗi model call và sau compaction/resume.
 - Adapter ghi log injected context khi `RUNEMARK_EVAL_INJECTION_LOG` được đặt; eval đọc log này để tính các trường ở UC-7.
 

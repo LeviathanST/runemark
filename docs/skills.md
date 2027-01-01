@@ -107,6 +107,8 @@ Năm reference:
 
 Không làm thành MCP tool: pointer, mở pane, worktree, attach session, notification, export, duyệt gate, mở run, chốt mục human. Mấy việc đó thuộc plugin, host adapter, panel hoặc server tự làm.
 
+Mọi tool MCP chạy trong binding scope của session. Thiếu scope hoặc session hết lease trả `binding_missing`; gọi sai project, brief, run, hoặc gọi tool run trong briefing scope trả `binding_mismatch`; cả hai đều `kind=needs_user` và không đổi dữ liệu. Agent báo human chạy `runemark open` thay vì thử id khác.
+
 ### Chống drift giữa skill và tool
 
 - `tools.md` chỉ trích dẫn tên tool và field, không chép schema.

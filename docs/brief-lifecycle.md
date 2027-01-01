@@ -74,7 +74,7 @@ Trước khi đi vào từng giai đoạn, đây là các lớp agent có thể 
 3. **Env của tiến trình host.** `runemark open` đặt `RUNEMARK_URL`, `RUNEMARK_CLI`, `RUNEMARK_SKILL_DIR`, `RUNEMARK_PROJECT_ID`, `RUNEMARK_HOST`, `RUNEMARK_SESSION_KEY`, `RUNEMARK_TOKEN` (agent token). `RUNEMARK_BRIEF_ID` có khi đã chọn brief; `RUNEMARK_RUN_ID` chỉ có khi session gắn với active run. Không có human token trong env.
 4. **Host adapter injection.** Plugin OpenCode chạy khi session có `RUNEMARK_SESSION_KEY` hoặc `RUNEMARK_RUN_ID`. Ở prompt đầu, plugin gọi `runemark session attach` và, với active run, gọi `runemark attach --run <runId> --session <sessionID>` để ghi `run_sessions` và journal attach/resume. Trước mỗi model call, plugin gọi `runemark context --key <sessionKey> --session <host session id> [--run <runId>]`; lệnh dựng ba phần từ server: hard rules trích từ `SKILL.md`, protocol theo phase (`briefing`, `executing`, `wrapping`, thêm `resuming` khi cần), và Runemark context block từ pointer. Toàn bộ nằm ở instruction layer, không bị compaction cắt. Nếu attach hoặc context lỗi, plugin inject cảnh báo rõ và bảo agent không dùng tool runemark cho tới khi human xử lý.
 5. **Skill `work`.** Skill catalog có mô tả `work`; body đầy đủ của `SKILL.md` không tự nạp, nhưng mục `## Hard rules` và protocol theo phase được adapter đọc từ chính các file trong `skills/work` và inject như trên. Agent vẫn dùng skill tool để đọc reference hoặc protocol chi tiết khi cần.
-6. **MCP tool.** 11 tool được khai báo qua MCP server `runemark` trong `opencode.jsonc`; tool schema nằm trong request mỗi lượt, còn brief và journal chỉ được đọc khi agent gọi tool.
+6. **MCP tool.** 11 tool được khai báo qua MCP server `runemark` trong `opencode.jsonc`; tool schema nằm trong request mỗi lượt, còn brief và journal chỉ được đọc khi agent gọi tool. OpenCode gửi session id trong `_meta["ai.opencode/sessionID"]`; server chỉ chạy tool khi session đang có binding live và brief/run đầu vào đúng scope, nếu không trả `binding_missing` hoặc `binding_mismatch` với `kind=needs_user`.
 7. **Panel và state machine.** Panel human không nằm trong context của agent. Thay đổi từ panel chỉ phản ánh vào lần lấy context hoặc MCP tool kế tiếp. Server state machine là nơi giữ luật, không phải plugin.
 
 ## Tóm tắt injection theo giai đoạn
@@ -246,8 +246,7 @@ Issue `needs_user` có `itemId` khóa item nhóm agent để agent không tự s
 ## Giới hạn hiện tại
 
 - Host adapter đã hiện thực trong repo là plugin OpenCode. Hợp đồng chung cho OpenCode và DSH nằm ở [specs/host-adapter-contract.md](specs/host-adapter-contract.md); adapter DSH chưa có trong code.
-- Session-run binding chưa được enforce ở MCP. Server state machine kiểm quyền và trạng thái; việc agent chỉ gọi tool trong đúng phase dựa vào injected context, skill và eval.
-- Agent vẫn có thể gọi tool ngoài phase nếu bỏ qua context; chưa có host guard chặn từng tool call, trừ các luật server trả lỗi.
+- MCP đã enforce binding scope theo session live và theo project/brief/active run; tool sai scope bị từ chối bằng `binding_missing`/`binding_mismatch`. Việc dừng hẳn ở phase `done` vẫn dựa vào context block và eval, chưa có khóa riêng theo phase done.
 - `abandonRun` có trong state machine nhưng chưa có route HTTP hay nút trên panel.
 - Chưa lưu focus verify item mà agent đang làm; pointer gợi ý item đầu tiên theo thứ tự ưu tiên.
 - Chỉ mục `## Hard rules` của `SKILL.md` và protocol theo phase được tự inject; reference chi tiết vẫn đọc qua skill tool hoặc MCP khi cần.

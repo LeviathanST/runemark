@@ -141,7 +141,7 @@ Cảnh báo lệch snapshot dùng câu hiện tại `Brief changed after gate: e
 
 Journal không được chèn mặc định. Nhắc journal theo refs khi agent chạm file là tầng sau theo D33, chưa có trong code hiện tại.
 
-Ngoài session hay run đã bind, plugin không chèn block. Lỗi attach hoặc context được inject thành cảnh báo rõ thay vì bỏ qua im lặng. Session-run binding ở MCP chưa được enforce trong code hiện tại.
+Ngoài session hay run đã bind, plugin không chèn block. Lỗi attach hoặc context được inject thành cảnh báo rõ thay vì bỏ qua im lặng. Ở MCP, binding scope được enforce: OpenCode gửi session id qua `_meta["ai.opencode/sessionID"]`, MCP server chuyển thành scope cho Runemark server tra `agent_sessions` live; host standalone có thể truyền scope qua env `RUNEMARK_*`. Tool thiếu scope trả `binding_missing`, tool sai project/brief/run hoặc sai phase trả `binding_mismatch`, đều `kind=needs_user` và không đổi dữ liệu.
 
 Phía agent, hard rule nằm trong tool description, câu lỗi và phần tự nạp từ skill; protocol đọc theo phase.
 
