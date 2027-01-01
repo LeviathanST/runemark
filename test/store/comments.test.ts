@@ -35,6 +35,7 @@ describe("comment session store", () => {
     const first = createBriefCommentRow(db, {
       sessionId: fieldSession.id,
       quote: "thing",
+      quoteSource: { kind: "field", field: "task" },
       body: "Tighten this",
       origin: "human",
     });
@@ -66,6 +67,8 @@ describe("comment session store", () => {
       first.id,
       second.id,
     ]);
+    expect(getBriefComment(db, first.id)?.quoteSource).toEqual({ kind: "field", field: "task" });
+    expect(getBriefComment(db, second.id)?.quoteSource).toBeNull();
     expect(getBriefComment(db, second.id)?.mentions).toEqual([
       { kind: "comment", id: first.id },
       { kind: "session", id: verifySession.id },

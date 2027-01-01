@@ -36,7 +36,7 @@ Store là nguồn sự thật duy nhất của runemark: brief, run, journal, ve
 | `verify_items` | `id`, `brief_id`, `code`, `group`, `text`, `state`, `evidence`, `reason`, `locked_at`, `updated_at` | unique(`brief_id`, `code`); group là `agent` hoặc `human`; state theo enum ở spec state-machine; `locked_at` null khi không khóa |
 | `machines` | `id`, `label`, `token_hash`, `role`, `created_at`, `revoked_at` | `token_hash` unique; role là `human` hoặc `agent` |
 | `comment_sessions` | `id`, `brief_id`, `field`, `verify_item_id`, `title`, `status`, `created_at`, `updated_at` | đúng một trong `field` hoặc `verify_item_id`; status là `open` hoặc `closed`; một component có nhiều phiên |
-| `brief_comments` | `id`, `session_id`, `quote`, `body`, `origin`, `created_at` | comment phẳng trong phiên; `origin` là `human` hoặc `agent`; xóa theo phiên |
+| `brief_comments` | `id`, `session_id`, `quote`, `quote_source`, `body`, `origin`, `created_at` | comment phẳng trong phiên; `origin` là `human` hoặc `agent`; `quote_source` là JSON nguồn quote hoặc rỗng; xóa theo phiên |
 | `comment_mentions` | `id`, `comment_id`, `target_comment_id`, `target_session_id` | đúng một trong `target_comment_id` hoặc `target_session_id`; xóa theo comment hoặc đích được nhắc |
 | `comment_session_events` | `id`, `session_id`, `type`, `origin`, `detail`, `created_at` | type là `created`, `closed` hoặc `reopened`; `origin` là `human` hoặc `agent` |
 
@@ -76,6 +76,7 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 - Migration v6 mở `CHECK` của `briefs.status` để nhận `done`; dữ liệu briefs, runs, verify_items và journal giữ nguyên.
 - Migration v7 thêm `excerpt` và `excerpt_line` vào `journal_anchors`; anchor cũ để null.
 - Migration v8 thêm bốn bảng `comment_sessions`, `brief_comments`, `comment_mentions`, `comment_session_events` cùng index; dữ liệu cũ giữ nguyên. Luật chi tiết ở [brief-comments.md](brief-comments.md).
+- Migration v9 thêm cột `quote_source TEXT NOT NULL DEFAULT ''` vào `brief_comments`; row cũ có chuỗi rỗng, không suy lại nguồn.
 - Đã áp thì không quay lui tự động. Lý do và cách khôi phục nằm ở backup, thuộc câu hỏi mở bên dưới.
 
 ## Acceptance criteria

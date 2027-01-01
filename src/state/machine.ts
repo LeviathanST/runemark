@@ -48,6 +48,7 @@ import type {
   CommentSessionView,
   GitInfo,
   Project,
+  QuoteSource,
   Run,
   VerifyGroup,
   VerifyItem,
@@ -775,6 +776,15 @@ function sessionTargetText(db: Database, brief: Brief, session: CommentSession):
   return "";
 }
 
+function quoteSourceForSession(db: Database, session: CommentSession): QuoteSource | null {
+  if (session.field) return { kind: "field", field: session.field };
+  if (session.verifyItemId) {
+    const item = getVerifyItem(db, session.verifyItemId);
+    return { kind: "item", itemId: session.verifyItemId, code: item ? item.code : "" };
+  }
+  return null;
+}
+
 function decorateComment(db: Database, brief: Brief, session: CommentSession, comment: BriefComment): BriefComment {
   const targetText = sessionTargetText(db, brief, session);
   return {
@@ -887,9 +897,11 @@ export function createCommentSession(
   const mentions = normalizeMentions(db, briefId, null, input.mentions);
   const session = insertCommentSession(db, { briefId, field, verifyItemId, title });
   createCommentSessionEvent(db, { sessionId: session.id, type: "created", origin: actor.kind });
+  const quote = String(input.quote ?? "").trim();
   const comment = createBriefCommentRow(db, {
     sessionId: session.id,
-    quote: String(input.quote ?? "").trim(),
+    quote,
+    quoteSource: quote ? quoteSourceForSession(db, session) : null,
     body,
     origin: actor.kind,
   });
@@ -915,9 +927,11 @@ export function addCommentSessionComment(
   const body = requireCommentBody(input.body);
   const mentions = normalizeMentions(db, brief.id, session.id, input.mentions);
   const at = now();
+  const quote = String(input.quote ?? "").trim();
   const comment = createBriefCommentRow(db, {
     sessionId: session.id,
-    quote: String(input.quote ?? "").trim(),
+    quote,
+    quoteSource: quote ? quoteSourceForSession(db, session) : null,
     body,
     origin: actor.kind,
     createdAt: at,

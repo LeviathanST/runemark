@@ -80,7 +80,7 @@ describe("migrations", () => {
     migrate(db, migrations);
 
     const version = db.query("PRAGMA user_version").get() as { user_version: number };
-    expect(version.user_version).toBe(8);
+    expect(version.user_version).toBe(9);
     expect(db.query("SELECT COUNT(*) AS count FROM pragma_table_info('journal_anchors') WHERE name IN ('excerpt', 'excerpt_line')").get()).toEqual({ count: 2 });
     for (const table of ["comment_sessions", "brief_comments", "comment_mentions", "comment_session_events"]) {
       expect(
@@ -97,5 +97,36 @@ describe("migrations", () => {
 
     db.query("UPDATE briefs SET status = 'done' WHERE id = 'b1'").run();
     expect(db.query("SELECT status FROM briefs WHERE id = 'b1'").get()).toEqual({ status: "done" });
+  });
+
+  it("AC-1 migration v9 adds quote_source empty for existing comments", () => {
+    const db = new Database(":memory:");
+    db.exec("PRAGMA foreign_keys = ON;");
+    migrate(db, migrations.filter((migration) => migration.version <= 8));
+    db.query(
+      "INSERT INTO projects (id, canonical_remote, root_commit, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+    ).run("p1", "github.com/acme/app", "root-1", "t1", "t1");
+    db.query(
+      `INSERT INTO briefs
+        (id, project_id, slug, status, task, why, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run("b1", "p1", "demo", "ready", "Task", "Why", "t1", "t1");
+    db.query(
+      `INSERT INTO comment_sessions (id, brief_id, field, title, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run("s1", "b1", "task", "Session", "open", "t1", "t1");
+    db.query(
+      `INSERT INTO brief_comments (id, session_id, quote, body, origin, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run("c1", "s1", "old quote", "body", "human", "t1");
+
+    migrate(db, migrations);
+
+    const version = db.query("PRAGMA user_version").get() as { user_version: number };
+    expect(version.user_version).toBe(9);
+    expect(db.query("SELECT quote, quote_source FROM brief_comments WHERE id = 'c1'").get()).toEqual({
+      quote: "old quote",
+      quote_source: "",
+    });
   });
 });

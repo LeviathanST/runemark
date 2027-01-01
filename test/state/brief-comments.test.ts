@@ -249,6 +249,48 @@ describe("comment sessions", () => {
     expect(listCommentSessions(db, brief.id, "all").find((s) => s.id === verifySession.id)!.comments[0].quoteStale).toBe(true);
   });
 
+  it("AC-8 stores quote source from the session target and keeps legacy quotes sourceless", () => {
+    const { db, brief } = setup([{ code: "V1", group: "agent", text: "works here" }]);
+    const item = db.query("SELECT id FROM verify_items WHERE brief_id = ?").get(brief.id) as { id: string };
+
+    const fieldSession = createCommentSession(
+      db,
+      brief.id,
+      { field: "task", title: "Field quote", body: "body", quote: "Task" },
+      human,
+    );
+    expect(fieldSession.comments[0].quoteSource).toEqual({ kind: "field", field: "task" });
+
+    const itemSession = createCommentSession(
+      db,
+      brief.id,
+      { itemId: item.id, title: "Item quote", body: "body", quote: "works" },
+      agent,
+    );
+    expect(itemSession.comments[0].quoteSource).toEqual({ kind: "item", itemId: item.id, code: "V1" });
+
+    const added = addCommentSessionComment(db, itemSession.id, { body: "reply", quote: "here" }, human);
+    expect(added.quoteSource).toEqual({ kind: "item", itemId: item.id, code: "V1" });
+
+    const noQuote = addCommentSessionComment(db, itemSession.id, { body: "no quote" }, agent);
+    expect(noQuote.quote).toBe("");
+    expect(noQuote.quoteSource).toBeNull();
+
+    db.query("UPDATE brief_comments SET quote_source = '' WHERE id = ?").run(added.id);
+    const legacy = listCommentSessions(db, brief.id, "all")
+      .find((session) => session.id === itemSession.id)!
+      .comments.find((comment) => comment.id === added.id)!;
+    expect(legacy.quote).toBe("here");
+    expect(legacy.quoteSource).toBeNull();
+
+    const listed = callTool(db, agent, "brief_comment_list", { briefId: brief.id, status: "all" }) as {
+      id: string;
+      comments: { id: string; quoteSource: unknown }[];
+    }[];
+    const listedField = listed.find((session) => session.id === fieldSession.id)!;
+    expect(listedField.comments[0].quoteSource).toEqual({ kind: "field", field: "task" });
+  });
+
   it("AC-4 exposes three comment session tools and no close/reopen MCP tools", () => {
     const { db, brief } = setup();
     expect(TOOL_NAMES.length).toBe(14);

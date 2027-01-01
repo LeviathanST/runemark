@@ -598,6 +598,9 @@ describe("http api", () => {
         mentions: [{ kind: "comment", id: session.session.comments[0].id }, { kind: "session", id: secondId }],
       });
       expect(comment.ok).toBe(true);
+      expect(session.session.comments[0].quoteSource).toEqual({ kind: "field", field: "task" });
+      expect(detail.commentSessions[0].comments[0].quoteSource).toEqual({ kind: "field", field: "task" });
+      expect(comment.comment.quoteSource).toBeNull();
       expect(comment.comment.mentions).toEqual([
         { kind: "comment", id: session.session.comments[0].id },
         { kind: "session", id: secondId },

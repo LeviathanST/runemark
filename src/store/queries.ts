@@ -19,6 +19,7 @@ import type {
   Machine,
   MachineRole,
   Project,
+  QuoteSource,
   Run,
   RunOutcome,
   StaleRef,
@@ -953,10 +954,29 @@ type BriefCommentRow = {
   id: string;
   session_id: string;
   quote: string;
+  quote_source: string;
   body: string;
   origin: ActorKind;
   created_at: string;
 };
+
+const QUOTE_FIELDS: CommentField[] = ["task", "why", "context", "out", "open"];
+
+function parseQuoteSource(raw: string): QuoteSource | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as { kind?: unknown; field?: unknown; itemId?: unknown; code?: unknown };
+    if (value && value.kind === "field" && typeof value.field === "string" && QUOTE_FIELDS.includes(value.field as CommentField)) {
+      return { kind: "field", field: value.field as CommentField };
+    }
+    if (value && value.kind === "item" && typeof value.itemId === "string" && typeof value.code === "string") {
+      return { kind: "item", itemId: value.itemId, code: value.code };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 type CommentMentionRow = {
   id: string;
@@ -983,6 +1003,7 @@ function mapBriefComment(db: Database, row: BriefCommentRow): BriefComment {
     id: row.id,
     sessionId: row.session_id,
     quote: row.quote,
+    quoteSource: parseQuoteSource(row.quote_source),
     body: row.body,
     origin: row.origin,
     createdAt: row.created_at,
@@ -1052,6 +1073,7 @@ export function createBriefCommentRow(
   input: {
     sessionId: string;
     quote?: string;
+    quoteSource?: QuoteSource | null;
     body: string;
     origin: ActorKind;
     createdAt?: string;
@@ -1060,9 +1082,17 @@ export function createBriefCommentRow(
   const id = randomUUID();
   const at = input.createdAt ?? now();
   db.query(
-    `INSERT INTO brief_comments (id, session_id, quote, body, origin, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(id, input.sessionId, input.quote ?? "", input.body, input.origin, at);
+    `INSERT INTO brief_comments (id, session_id, quote, quote_source, body, origin, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.sessionId,
+    input.quote ?? "",
+    input.quote && input.quoteSource ? JSON.stringify(input.quoteSource) : "",
+    input.body,
+    input.origin,
+    at,
+  );
   return getBriefComment(db, id)!;
 }
 

@@ -318,6 +318,12 @@ CREATE INDEX idx_comment_session_events_session ON comment_session_events(sessio
 `);
     },
   },
+  {
+    version: 9,
+    up: (db) => {
+      db.exec("ALTER TABLE brief_comments ADD COLUMN quote_source TEXT NOT NULL DEFAULT '';");
+    },
+  },
 ];
 
 export function migrate(db: Database, list: Migration[] = migrations): void {

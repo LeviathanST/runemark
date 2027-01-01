@@ -138,10 +138,15 @@ export type CommentMention = {
   id: string;
 };
 
+export type QuoteSource =
+  | { kind: "field"; field: CommentField }
+  | { kind: "item"; itemId: string; code: string };
+
 export type BriefComment = {
   id: string;
   sessionId: string;
   quote: string;
+  quoteSource: QuoteSource | null;
   body: string;
   origin: ActorKind;
   createdAt: string;

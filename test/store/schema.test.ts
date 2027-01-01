@@ -2,10 +2,10 @@ import { describe, expect, it } from "bun:test";
 import { openStore } from "../../src/store/db.ts";
 
 describe("store schema", () => {
-  it("AC-1 creates schema version 8 with all tables", () => {
+  it("AC-1 creates schema version 9 with all tables", () => {
     const db = openStore();
     const version = db.query("PRAGMA user_version").get() as { user_version: number };
-    expect(version.user_version).toBe(8);
+    expect(version.user_version).toBe(9);
 
     const tables = db
       .query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -53,7 +53,7 @@ describe("store schema", () => {
       .query("PRAGMA table_info(brief_comments)")
       .all() as { name: string }[];
     expect(commentColumns.map((column) => column.name)).toEqual(
-      expect.arrayContaining(["session_id", "quote", "body", "origin", "created_at"]),
+      expect.arrayContaining(["session_id", "quote", "quote_source", "body", "origin", "created_at"]),
     );
     expect(commentColumns.map((column) => column.name)).not.toContain("parent_id");
     expect(commentColumns.map((column) => column.name)).not.toContain("resolved_at");
