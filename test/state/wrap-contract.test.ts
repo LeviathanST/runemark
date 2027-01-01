@@ -237,7 +237,13 @@ describe("wrap contract hardening", () => {
     const agentError = expectStateError(() => wrapRun(first.db, run.id, agent, { declareEmpty: true }));
     expect(agentError.code).toBe("human_only");
     expect(agentError.kind).toBe("needs_user");
-    const mcpError = callTool(first.db, agent, "wrap_request", { runId: run.id }) as {
+    const mcpError = callTool(
+      first.db,
+      agent,
+      "wrap_request",
+      { runId: run.id },
+      { projectId: first.project.id, briefId: first.brief.id, runId: run.id, phase: "run", source: "env" },
+    ) as {
       ok: boolean;
       code: string;
       kind: string;

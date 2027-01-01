@@ -534,6 +534,26 @@ export function findAgentSessionByHostSession(
   return row ? mapAgentSession(row) : null;
 }
 
+export function findAgentSessionsByHostSessionId(db: Database, sessionId: string): AgentSession[] {
+  const rows = db
+    .query("SELECT * FROM agent_sessions WHERE session_id = ? ORDER BY last_seen_at DESC")
+    .all(sessionId) as AgentSessionRow[];
+  return rows.map(mapAgentSession);
+}
+
+export function findLatestRunForSession(db: Database, sessionId: string): Run | null {
+  const row = db
+    .query(
+      `SELECT r.* FROM runs r
+       JOIN run_sessions rs ON rs.run_id = r.id
+       WHERE rs.opencode_session_id = ?
+       ORDER BY rs.attached_at DESC
+       LIMIT 1`,
+    )
+    .get(sessionId) as RunRow | null;
+  return row ? mapRun(row) : null;
+}
+
 export function updateAgentSession(
   db: Database,
   key: string,

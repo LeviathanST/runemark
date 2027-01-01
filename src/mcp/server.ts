@@ -1,6 +1,13 @@
 import { createInterface } from "node:readline";
 import { appendFileSync } from "node:fs";
 import { tools } from "./tools.ts";
+import {
+  BINDING_HEADERS,
+  BINDING_MISSING_MESSAGE,
+  bindingHeadersForScope,
+  extractHostSessionId,
+  parseEnvBindingScope,
+} from "./scope.ts";
 
 type JsonRpcRequest = {
   jsonrpc: "2.0";
@@ -28,7 +35,25 @@ function toolResult(id: string | number | undefined, value: unknown, isError = f
   });
 }
 
-async function callRemote(name: string, args: Record<string, unknown>): Promise<unknown> {
+function bindingToolError(id: string | number | undefined, message: string): void {
+  toolResult(
+    id,
+    {
+      ok: false,
+      code: "binding_missing",
+      kind: "needs_user",
+      message,
+      issues: [{ code: "binding_missing", kind: "needs_user", message }],
+    },
+    true,
+  );
+}
+
+async function callRemote(
+  name: string,
+  args: Record<string, unknown>,
+  bindingHeaders: Record<string, string>,
+): Promise<unknown> {
   const token = process.env.RUNEMARK_TOKEN;
   if (!token) throw new Error("RUNEMARK_TOKEN is not set for the runemark MCP server");
   const base = (process.env.RUNEMARK_URL ?? "http://127.0.0.1:7878").replace(/\/$/, "");
@@ -37,6 +62,7 @@ async function callRemote(name: string, args: Record<string, unknown>): Promise<
     headers: {
       "content-type": "application/json",
       authorization: `Bearer ${token}`,
+      ...bindingHeaders,
     },
     body: JSON.stringify(args),
   });
@@ -97,8 +123,24 @@ rl.on("line", async (line) => {
         // Logging is an eval aid, never a reason to fail a tool call.
       }
     }
+    const envScope = parseEnvBindingScope(process.env);
+    let bindingHeaders: Record<string, string>;
+    if (envScope.error) {
+      bindingToolError(id, envScope.error);
+      return;
+    }
+    if (envScope.scope) {
+      bindingHeaders = bindingHeadersForScope(envScope.scope);
+    } else {
+      const hostSessionId = extractHostSessionId(params);
+      if (!hostSessionId) {
+        bindingToolError(id, BINDING_MISSING_MESSAGE);
+        return;
+      }
+      bindingHeaders = { [BINDING_HEADERS.hostSession]: hostSessionId };
+    }
     try {
-      toolResult(id, await callRemote(name, args));
+      toolResult(id, await callRemote(name, args, bindingHeaders));
     } catch (error) {
       toolResult(
         id,

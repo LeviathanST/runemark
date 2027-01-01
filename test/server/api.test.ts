@@ -82,13 +82,25 @@ describe("http api", () => {
         })
       ).json()) as { token: string };
       const agent = { authorization: `Bearer ${machine.token}`, "content-type": "application/json" };
+      const boundRunHeaders = {
+        ...agent,
+        "x-runemark-project-id": project.project.id,
+        "x-runemark-brief-id": brief.brief.id,
+        "x-runemark-run-id": run.run.id,
+        "x-runemark-phase": "run",
+      };
+      const boundBriefingHeaders = {
+        ...agent,
+        "x-runemark-project-id": project.project.id,
+        "x-runemark-phase": "briefing",
+      };
 
       const agentState = await (await fetch(`${started.url}/api/state`, { headers: agent })).json();
       expect(agentState.ok).toBe(false);
 
       const journal = await fetch(`${started.url}/api/tools/journal_add`, {
         method: "POST",
-        headers: agent,
+        headers: boundRunHeaders,
         body: JSON.stringify({
           briefId: brief.brief.id,
           runId: run.run.id,
@@ -119,7 +131,7 @@ describe("http api", () => {
 
       const list = await fetch(`${started.url}/api/tools/brief_list`, {
         method: "POST",
-        headers: agent,
+        headers: boundBriefingHeaders,
         body: "{}",
       });
       expect((await list.json()).ok).toBe(true);
@@ -216,8 +228,15 @@ describe("http api", () => {
       });
       await post(`/api/briefs/${emptyBrief.brief.id}/approve`, humanHeaders, {});
       const emptyRun = await post("/api/runs", humanHeaders, { briefId: emptyBrief.brief.id, cwd: dir });
+      const emptyBoundHeaders = {
+        ...agentHeaders,
+        "x-runemark-project-id": project.project.id,
+        "x-runemark-brief-id": emptyBrief.brief.id,
+        "x-runemark-run-id": emptyRun.run.id,
+        "x-runemark-phase": "run",
+      };
 
-      const agentMcpWrap = await post("/api/tools/wrap_request", agentHeaders, {
+      const agentMcpWrap = await post("/api/tools/wrap_request", emptyBoundHeaders, {
         runId: emptyRun.run.id,
         declareEmpty: true,
       });

@@ -360,6 +360,7 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
     RUNEMARK_PROJECT_ID: project!.id,
     RUNEMARK_HOST: host,
     RUNEMARK_SESSION_KEY: reserved.sessionKey,
+    RUNEMARK_PHASE: runId ? "run" : "briefing",
     RUNEMARK_TOKEN: agentToken,
   };
   if (briefId) env.RUNEMARK_BRIEF_ID = briefId;

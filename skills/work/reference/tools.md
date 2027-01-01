@@ -15,3 +15,5 @@
 | `wrap_request` | Close a run | `runId` |
 
 `brief_submit` never approves. The human approves in the CLI or panel. No MCP tool opens a run; the human starts runs with `runemark open --brief <slug|id>` or `runemark run start <briefId>`.
+
+All tools are limited to the bound session scope: briefing sessions can only work on the bound brief, and run sessions must pass the bound `briefId`/`runId`. Missing scope returns `binding_missing`; mismatched scope returns `binding_mismatch`, both `kind=needs_user`.

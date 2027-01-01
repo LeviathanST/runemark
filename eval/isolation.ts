@@ -50,7 +50,10 @@ export function buildSandboxEnv(options: SandboxEnvOptions): Record<string, stri
   if (options.runId) env.RUNEMARK_RUN_ID = options.runId;
   if (options.sessionKey) env.RUNEMARK_SESSION_KEY = options.sessionKey;
   if (options.briefId) env.RUNEMARK_BRIEF_ID = options.briefId;
-  if (options.projectId) env.RUNEMARK_PROJECT_ID = options.projectId;
+  if (options.projectId) {
+    env.RUNEMARK_PROJECT_ID = options.projectId;
+    env.RUNEMARK_PHASE = options.runId ? "run" : "briefing";
+  }
   if (options.injectionLogPath) env.RUNEMARK_EVAL_INJECTION_LOG = options.injectionLogPath;
   if (options.scenario) env.RUNEMARK_EVAL_SCENARIO = options.scenario;
   if (options.run !== undefined && options.run !== null) env.RUNEMARK_EVAL_RUN = String(options.run);

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { TOOL_NAMES } from "../mcp/tool-names.ts";
 import { callTool } from "../mcp/tools.ts";
+import { resolveRequestBinding } from "../mcp/binding.ts";
 import { pointerStateForBrief, pointerStateForProject, pointerStateForRun } from "../pointer.ts";
 import {
   attachSessionClaim,
@@ -435,8 +436,9 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
           return json({ ok: false, message: `unknown tool ${name}` }, 404);
         }
         try {
+          const binding = resolveRequestBinding(db, request.headers);
           const body = (await request.json()) as Record<string, unknown>;
-          return json({ ok: true, result: callTool(db, actor, name, body) });
+          return json({ ok: true, result: callTool(db, actor, name, body, binding) });
         } catch (error) {
           if (error instanceof StateError) {
             return json({
