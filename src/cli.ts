@@ -4,7 +4,7 @@ import { humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.
 import { startServer } from "./server/http.ts";
 import { doctorRunemark, setupRunemark } from "./install.ts";
 import { runemarkOpen } from "./open.ts";
-import { buildInjectedContext } from "./injected-context.ts";
+import { buildInjectedContext, serializeInjectedContext } from "./injected-context.ts";
 import type { PointerPhase } from "./pointer.ts";
 
 const base = (process.env.RUNEMARK_URL ?? "http://127.0.0.1:7878").replace(/\/$/, "");
@@ -37,7 +37,7 @@ function requireText(value: unknown, missing: string, usage: string): string {
 }
 
 const POINTER_USAGE = "runemark pointer --run <runId> | --brief <briefId> | --project <projectId>";
-const CONTEXT_USAGE = "runemark context --run <runId> | --brief <briefId> | --project <projectId>";
+const CONTEXT_USAGE = "runemark context --run <runId> | --brief <briefId> | --project <projectId> [--json]";
 
 type PointerTarget = { kind: "run" | "brief" | "project"; id: string };
 
@@ -510,7 +510,7 @@ async function main(): Promise<void> {
   if (command === "context") {
     const contextOptions = flags(process.argv.slice(2));
     if (contextOptions.key !== undefined || contextOptions.session !== undefined) {
-      const usage = "runemark context --key <sessionKey> --session <sessionId> [--run <runId>]";
+      const usage = "runemark context --key <sessionKey> --session <sessionId> [--run <runId>] [--json]";
       const key = requireText(contextOptions.key, "--key", usage);
       const sessionId = requireText(contextOptions.session, "--session", usage);
       const data = await api("/api/sessions/context", "POST", {
@@ -523,7 +523,8 @@ async function main(): Promise<void> {
         pointer: String(data.pointer ?? ""),
         includeResuming: Boolean(data.changed),
       });
-      console.log(injected.text);
+      if (contextOptions.json) out(serializeInjectedContext(injected));
+      else console.log(injected.text);
       return;
     }
     const target = parsePointerTarget(contextOptions, CONTEXT_USAGE);
@@ -533,7 +534,8 @@ async function main(): Promise<void> {
       pointer: state.pointer,
       includeResuming: state.changed,
     });
-    console.log(injected.text);
+    if (contextOptions.json) out(serializeInjectedContext(injected));
+    else console.log(injected.text);
     return;
   }
 

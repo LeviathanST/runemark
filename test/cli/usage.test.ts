@@ -408,6 +408,21 @@ describe("pointer and context output", () => {
       expect(briefingContext.stdout).toContain("Runemark protocol (protocols/briefing.md):");
       expect(briefingContext.stdout).toContain("Phase: briefing.");
 
+      const jsonContext = await runCli(["context", "--run", run.id, "--json"], cliEnv);
+      expect(jsonContext.exit).toBe(0);
+      const parsedContext = JSON.parse(jsonContext.stdout) as {
+        phase: string;
+        parts: { label: string; source?: string; chars: number; tokens_est: number }[];
+        injected_tokens: number;
+      };
+      expect(parsedContext.phase).toBe("executing");
+      expect(parsedContext.parts.map((part) => part.label)).toEqual(["hard_rules", "protocol", "pointer"]);
+      expect(parsedContext.parts[1]?.source).toBe("protocols/executing.md");
+      expect(parsedContext.parts[0]?.tokens_est).toBe(Math.ceil(parsedContext.parts[0]!.chars / 4));
+      expect(parsedContext.injected_tokens).toBe(
+        parsedContext.parts.reduce((sum, part) => sum + part.tokens_est, 0),
+      );
+
       const conflict = await runCli(["pointer", "--run", run.id, "--brief", draft.id], cliEnv);
       expect(conflict.exit).toBe(1);
       expect(conflict.stderr).toContain("Use only one of --run, --brief or --project.");

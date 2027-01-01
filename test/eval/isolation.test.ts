@@ -39,6 +39,7 @@ describe("eval isolation", () => {
 
     expect(env.HOME).toBe(homeDir);
     expect(env.RUNEMARK_RUN_ID).toBe("run-1");
+    expect(env.RUNEMARK_HOST).toBe("opencode");
     expect(env.RUNEMARK_CLI).toContain("runemark-cli");
     for (const key of [
       "RUNEMARK_TOKEN",
@@ -50,6 +51,29 @@ describe("eval isolation", () => {
     ]) {
       expect(env[key]).toBeUndefined();
     }
+  });
+
+  it("adds session binding and injection log env without tokens", () => {
+    const env = buildSandboxEnv({
+      homeDir: "/tmp/runemark-eval-y/home",
+      cliPath: "/tmp/runemark-eval-y/workspace/.opencode/runemark-cli",
+      runId: "run-2",
+      sessionKey: "sess-key-1",
+      briefId: "brief-1",
+      projectId: "project-1",
+      host: "opencode",
+      injectionLogPath: "/tmp/runemark-eval-y/home/.runemark-eval/injected.jsonl",
+      scenario: "context-awareness",
+      run: 2,
+    });
+    expect(env.RUNEMARK_SESSION_KEY).toBe("sess-key-1");
+    expect(env.RUNEMARK_BRIEF_ID).toBe("brief-1");
+    expect(env.RUNEMARK_PROJECT_ID).toBe("project-1");
+    expect(env.RUNEMARK_EVAL_SCENARIO).toBe("context-awareness");
+    expect(env.RUNEMARK_EVAL_RUN).toBe("2");
+    expect(env.RUNEMARK_EVAL_INJECTION_LOG).toContain("injected.jsonl");
+    expect(env.RUNEMARK_TOKEN).toBeUndefined();
+    expect(env.RUNEMARK_HUMAN_TOKEN).toBeUndefined();
   });
 
   it("keeps the fixture free of human token, db and host repo paths", () => {

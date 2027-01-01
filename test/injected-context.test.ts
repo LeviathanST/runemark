@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { buildInjectedContext, defaultSkillDir, extractHardRules } from "../src/injected-context.ts";
+import {
+  buildInjectedContext,
+  defaultSkillDir,
+  estimateTokens,
+  extractHardRules,
+  serializeInjectedContext,
+} from "../src/injected-context.ts";
 
 describe("injected context", () => {
   it("extracts only the Hard rules section from SKILL.md", () => {
@@ -54,5 +60,19 @@ describe("injected context", () => {
     expect(() =>
       buildInjectedContext({ phase: "executing", pointer: "Phase: executing.", skillDir: "/nonexistent/runemark-skill" }),
     ).toThrow("cannot read SKILL.md");
+  });
+
+  it("serializes labeled parts with token estimates and protocol sources", () => {
+    const injected = buildInjectedContext({ phase: "executing", pointer: "Phase: executing.\nRunemark context block." });
+    const serialized = serializeInjectedContext(injected);
+    expect(serialized.phase).toBe("executing");
+    expect(serialized.parts.map((part) => part.label)).toEqual(["hard_rules", "protocol", "pointer"]);
+    expect(serialized.parts[1]?.source).toBe("protocols/executing.md");
+    expect(serialized.parts[0]?.chars).toBe(serialized.parts[0]?.text.length);
+    expect(serialized.parts[0]?.tokens_est).toBe(estimateTokens(serialized.parts[0]!.text));
+    expect(serialized.injected_tokens).toBe(
+      serialized.parts.reduce((sum, part) => sum + part.tokens_est, 0),
+    );
+    expect(serialized.text).toBe(injected.text);
   });
 });
