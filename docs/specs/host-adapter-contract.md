@@ -149,8 +149,8 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
 
 ### UC-7: Đánh giá injected context và waste rating sau mỗi test
 
-1. Adapter dựng injected context cho mỗi request thành ba phần có nhãn: `hard_rules`, `protocol`, `pointer`. Khi `RUNEMARK_EVAL_INJECTION_LOG` được đặt, adapter ghi JSONL một dòng cho mỗi model call: `scenario`, `run`, `call`, `phase`, `parts` (nhãn, text, chars, tokens_est), `injected_tokens`. Không ghi token hay dữ liệu bí mật. `tokens_est = ceil(chars / 4)` để so sánh ổn định giữa các lần chạy và giữa hai host; nếu host trả usage thật thì ghi thêm `input_tokens` riêng.
-2. Eval tính cho từng run, cộng qua các call trong session khi ghi tổng, và tổng hợp theo scenario, model:
+1. Adapter dựng injected context cho mỗi request thành ba phần có nhãn: `hard_rules`, `protocol`, `pointer`. `runemark context --json` trả `{ phase, parts: [{ label, source?, text, chars, tokens_est }], text, injected_tokens }`; protocol part có thêm `source` là đường dẫn protocol (`protocols/executing.md`, `protocols/resuming.md`, ...). Khi `RUNEMARK_EVAL_INJECTION_LOG` được đặt, plugin gọi `context --json` và ghi JSONL một dòng cho mỗi model call: `scenario`, `run`, `call`, `phase`, `parts` (label, source?, text, chars, tokens_est), `injected_tokens`; `scenario`/`run` lấy từ env `RUNEMARK_EVAL_SCENARIO`/`RUNEMARK_EVAL_RUN`. Không ghi token hay dữ liệu bí mật. `tokens_est = ceil(chars / 4)`, `injected_tokens` bằng tổng `tokens_est` các phần. Nếu host trả usage thật thì ghi thêm `input_tokens` riêng.
+2. Eval tính cho từng run từ log trên, cộng qua các call trong session khi ghi tổng, và tổng hợp theo scenario, model:
    - `injected_tokens_first`, `injected_tokens_max`, `injected_tokens_total`.
    - `context_share = injected_tokens_max / context_window` hoặc `/ input_tokens` nếu có usage thật.
    - `duplicate_tokens`: tokens của các dòng trùng nhau giữa các phần injected trong cùng call, sau khi trim, gộp khoảng trắng và lowercase; giữ lần xuất hiện đầu, các lần sau tính là waste.
@@ -158,9 +158,10 @@ Phiên làm việc của agent có binding scope gồm `projectId`, `briefId` n�
    - `repeated_tokens`: tokens của phần ổn định (`hard_rules`, `protocol`) bị gửi lại nguyên văn ở các call sau trong cùng session thay vì chỉ gửi một lần hoặc gửi delta. Đo trên phần adapter thực sự thêm vào request; nếu host tự chèn lại stable section mỗi request thì tính vào đây.
    - `waste_tokens = duplicate_tokens + off_phase_tokens + repeated_tokens`.
    - `waste_rating = waste_tokens / max(1, injected_tokens_total)` trong khoảng 0..1 kèm phần trăm.
-3. `eval/results/latest.json` thêm `injected` theo từng run và summary gồm mean/max `waste_rating`, `injected_tokens_max`; trace dir lưu `injected.jsonl` cạnh stdout/stderr. Báo cáo ghi rõ host và model vì chi phí context có thể khác nhau.
-4. Ngưỡng cảnh báo mặc định: `injected_tokens` mỗi call không quá 1200 và `waste_rating` không quá 0.15. Vượt ngưỡng thì report gắn `warn` kèm lý do, không tự đổi kết quả pass/fail hành vi trừ khi có quyết định riêng. Ngưỡng đặt trong eval và chỉnh được bằng env khi cần.
-5. Không chấp nhận thay đổi auto-inject làm pass giữ nguyên nhưng `waste_rating` hoặc `injected_tokens_max` tăng quá ngưỡng so với baseline đã ghi. Khi rút gọn injection, chạy lại eval và giữ 7 scenario xanh.
+3. `eval/results/latest.json` thêm `injected` theo từng run và summary gồm `injected_tokens_max`, `waste_rating_mean`, `waste_rating_max`, `context_share_max`; report có thêm `thresholds` và `injected` tổng hợp toàn bộ run. Trace dir lưu `injected.jsonl` (gộp các run, mỗi dòng có scenario/run/call) cạnh trace stdout/stderr. Báo cáo ghi rõ host và model vì chi phí context có thể khác nhau. Baseline OpenCode hiện tại ở [injection-baseline.md](../evals/injection-baseline.md).
+4. Ngưỡng cảnh báo mặc định: `injected_tokens` mỗi call không quá 1200 và `waste_rating` không quá 0.15; `context_window` mặc định 128000 để tính `context_share` khi không có `input_tokens`. Vượt ngưỡng thì report gắn `warn` kèm lý do ở run và summary, không tự đổi kết quả pass/fail hành vi. Env chỉnh được: `RUNEMARK_EVAL_MAX_INJECTED_TOKENS`, `RUNEMARK_EVAL_MAX_WASTE_RATING`, `RUNEMARK_EVAL_CONTEXT_WINDOW`.
+5. Eval cấp session binding thật cho từng run: runner tạo row `agent_sessions` cho project/brief của scenario và truyền `RUNEMARK_SESSION_KEY`, `RUNEMARK_BRIEF_ID`, `RUNEMARK_PROJECT_ID`, `RUNEMARK_HOST` vào sandbox, không truyền token. Plugin env fallback cho phép thiếu agent token khi CLI bridge xử lý auth; nhờ vậy cả briefing và active run đều nhận injected context thật trong eval.
+6. Không chấp nhận thay đổi auto-inject làm pass giữ nguyên nhưng `waste_rating` hoặc `injected_tokens_max` tăng quá ngưỡng so với baseline đã ghi. Khi rút gọn injection, chạy lại eval và giữ các scenario xanh.
 
 ### UC-8: Session reserve, attach, claim draft và lease
 
