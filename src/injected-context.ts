@@ -6,6 +6,7 @@ export type InjectedPartKind = "hard_rules" | "protocol" | "pointer";
 
 export type InjectedPart = {
   kind: InjectedPartKind;
+  source?: string;
   text: string;
 };
 
@@ -14,6 +15,44 @@ export type InjectedContext = {
   parts: InjectedPart[];
   text: string;
 };
+
+export type SerializedInjectedPart = {
+  label: InjectedPartKind;
+  source?: string;
+  text: string;
+  chars: number;
+  tokens_est: number;
+};
+
+export type SerializedInjectedContext = {
+  phase: PointerPhase;
+  parts: SerializedInjectedPart[];
+  text: string;
+  injected_tokens: number;
+};
+
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+export function serializeInjectedContext(injected: InjectedContext): SerializedInjectedContext {
+  const parts = injected.parts.map((part) => {
+    const chars = part.text.length;
+    return {
+      label: part.kind,
+      ...(part.source ? { source: part.source } : {}),
+      text: part.text,
+      chars,
+      tokens_est: estimateTokens(part.text),
+    };
+  });
+  return {
+    phase: injected.phase,
+    parts,
+    text: injected.text,
+    injected_tokens: parts.reduce((sum, part) => sum + part.tokens_est, 0),
+  };
+}
 
 export function defaultSkillDir(): string {
   if (process.env.RUNEMARK_SKILL_DIR) return resolve(process.env.RUNEMARK_SKILL_DIR);
@@ -71,7 +110,7 @@ export function buildInjectedContext(options: {
     blocks.push(`Runemark hard rules:\n${hardRules}`);
     for (const file of protocolFilesForPhase(options.phase, Boolean(options.includeResuming))) {
       const protocol = readSkillText(skillDir, file);
-      parts.push({ kind: "protocol", text: protocol });
+      parts.push({ kind: "protocol", source: file, text: protocol });
       blocks.push(`Runemark protocol (${file}):\n${protocol}`);
     }
   }

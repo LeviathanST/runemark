@@ -109,14 +109,14 @@ function cliEnv(binding: Binding): Record<string, string | undefined> {
     } catch (error) {
       throw new Error(`cannot read agent token ${binding.tokenFile}: ${errorMessage(error)}`);
     }
+    if (!token) throw new Error(`empty agent token file ${binding.tokenFile}`);
   }
-  if (!token) throw new Error("missing agent token for runemark binding");
   const env: Record<string, string | undefined> = {
     ...process.env,
     RUNEMARK_URL: binding.url ?? process.env.RUNEMARK_URL ?? "http://127.0.0.1:7878",
-    RUNEMARK_TOKEN: token,
     RUNEMARK_HOST: binding.hostRef ?? process.env.RUNEMARK_HOST ?? "opencode",
   };
+  if (token) env.RUNEMARK_TOKEN = token;
   if (binding.cli) env.RUNEMARK_CLI = binding.cli;
   if (binding.skillDir) env.RUNEMARK_SKILL_DIR = binding.skillDir;
   if (binding.briefId) env.RUNEMARK_BRIEF_ID = binding.briefId;
@@ -131,6 +131,44 @@ export default {
     const attached = new Map<string, string>();
     const cleaned = new Set<string>();
     const contextLogged = new Set<string>();
+    const injectionCalls = new Map<string, number>();
+
+    function logInjection(sessionID: string, payload: any): void {
+      const logPath = process.env.RUNEMARK_EVAL_INJECTION_LOG;
+      const scenario = process.env.RUNEMARK_EVAL_SCENARIO;
+      if (!logPath || !scenario || !payload || !Array.isArray(payload.parts)) return;
+      try {
+        mkdirSync(dirname(logPath), { recursive: true });
+        const call = (injectionCalls.get(sessionID) ?? 0) + 1;
+        injectionCalls.set(sessionID, call);
+        const parts = payload.parts.map((part: any) => {
+          const text = String(part?.text ?? "");
+          const chars = Number.isFinite(part?.chars) ? Number(part.chars) : text.length;
+          return {
+            label: String(part?.label ?? part?.kind ?? ""),
+            ...(part?.source ? { source: String(part.source) } : {}),
+            text,
+            chars,
+            tokens_est: Number.isFinite(part?.tokens_est) ? Number(part.tokens_est) : Math.ceil(text.length / 4),
+          };
+        });
+        const injectedTokens = Number.isFinite(payload.injected_tokens)
+          ? Number(payload.injected_tokens)
+          : parts.reduce((sum: number, part: any) => sum + part.tokens_est, 0);
+        const entry: Record<string, unknown> = {
+          scenario,
+          run: Number(process.env.RUNEMARK_EVAL_RUN ?? 0),
+          call,
+          phase: String(payload.phase ?? ""),
+          parts,
+          injected_tokens: injectedTokens,
+        };
+        if (typeof payload.input_tokens === "number") entry.input_tokens = payload.input_tokens;
+        appendFileSync(logPath, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+      } catch {
+        // Eval logging must never break a host session.
+      }
+    }
 
     function signatureOf(binding: Binding): string {
       return [
@@ -181,18 +219,28 @@ export default {
       }
     }
 
-    function readContext(sessionID: string, binding: Binding): string {
+    function readContext(sessionID: string, binding: Binding): { text: string; payload?: any } {
       const cli = binding.cli ?? process.env.RUNEMARK_CLI ?? "runemark";
       const env = cliEnv(binding);
+      const wantJson = Boolean(process.env.RUNEMARK_EVAL_INJECTION_LOG);
+      let args: string[];
       if (binding.sessionKey) {
-        const args = ["context", "--key", binding.sessionKey, "--session", sessionID];
+        args = ["context", "--key", binding.sessionKey, "--session", sessionID];
         if (binding.runId) args.push("--run", binding.runId);
-        return execFileSync(cli, args, { env, encoding: "utf8" }).trim();
+      } else if (binding.runId) {
+        args = ["context", "--run", binding.runId];
+      } else {
+        return { text: "" };
       }
-      if (binding.runId) {
-        return execFileSync(cli, ["context", "--run", binding.runId], { env, encoding: "utf8" }).trim();
+      if (wantJson) args.push("--json");
+      const stdout = execFileSync(cli, args, { env, encoding: "utf8" }).trim();
+      if (!wantJson) return { text: stdout };
+      try {
+        const payload = JSON.parse(stdout) as { text?: unknown };
+        return { text: String(payload.text ?? ""), payload };
+      } catch {
+        return { text: stdout };
       }
-      return "";
     }
 
     ctx.session.hook("prompt", async (event: any) => {
@@ -229,21 +277,25 @@ export default {
       const binding = resolved.binding;
       const attachError = ensureAttached(sessionID, binding);
       let value = "";
-      if (attachError) {
-        value = `Runemark attach failed: ${attachError}. Do not use runemark tools; report to the human.`;
-      } else {
-        try {
-          value = readContext(sessionID, binding);
-          const logKey = `${sessionID}|${signatureOf(binding)}`;
-          if (!contextLogged.has(logKey)) {
-            contextLogged.add(logKey);
-            logEvent(binding, "context_ok", sessionID, {
-              hostRef: binding.hostRef ?? process.env.RUNEMARK_HOST ?? "opencode",
-              url: binding.url ?? null,
-              runId: binding.runId ?? null,
-            });
-          }
-        } catch (error) {
+      const logKey = `${sessionID}|${signatureOf(binding)}`;
+      try {
+        const context = readContext(sessionID, binding);
+        value = context.text;
+        if (context.payload) logInjection(sessionID, context.payload);
+        if (attachError) {
+          value = `Runemark attach failed: ${attachError}. Do not use runemark tools; report to the human.\n\n${value}`;
+        } else if (!contextLogged.has(logKey)) {
+          contextLogged.add(logKey);
+          logEvent(binding, "context_ok", sessionID, {
+            hostRef: binding.hostRef ?? process.env.RUNEMARK_HOST ?? "opencode",
+            url: binding.url ?? null,
+            runId: binding.runId ?? null,
+          });
+        }
+      } catch (error) {
+        if (attachError) {
+          value = `Runemark attach failed: ${attachError}. Do not use runemark tools; report to the human.`;
+        } else {
           logEvent(binding, "context_error", sessionID, {
             hostRef: binding.hostRef ?? process.env.RUNEMARK_HOST ?? "opencode",
             url: binding.url ?? null,
