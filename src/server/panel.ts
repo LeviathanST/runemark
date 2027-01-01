@@ -126,7 +126,8 @@ ${PANEL_CSS}
     discussionFilter: "all",
     deepLinkDone: false,
     quotePick: null,
-    deepWarn: null
+    deepWarn: null,
+    pickMode: false
   };
   if (state.token) {
     try { localStorage.setItem(STORAGE_KEY, state.token); } catch (err) {}
@@ -289,12 +290,14 @@ ${PANEL_CSS}
     state.fontMenuOpen = false;
     state.discussion = null;
     state.deepWarn = null;
+    state.pickMode = false;
     resetView();
     render({ resetScroll: true });
   }
   async function openBrief(id, subtab) {
     state.error = null;
     state.deepWarn = null;
+    state.pickMode = false;
     const keepDiscussion = state.detail && state.detail.brief.id === id ? state.discussion : null;
     const results = await Promise.all([
       api("/api/briefs/" + encodeURIComponent(id)),
@@ -314,6 +317,7 @@ ${PANEL_CSS}
   async function openRun(id, subtab) {
     state.error = null;
     state.deepWarn = null;
+    state.pickMode = false;
     const data = await api("/api/runs/" + encodeURIComponent(id));
     const keepDiscussion = state.detail && state.detail.brief.id === data.run.briefId ? state.discussion : null;
     const results = await Promise.all([
@@ -475,6 +479,7 @@ ${PANEL_CSS}
       '<nav class="breadcrumb" aria-label="Đường dẫn"><a href="#queue" data-act="go-queue">' + icon("list") + ' Hàng đợi</a></nav>' +
       '<div class="topbar-actions">' +
         '<button class="nav-btn mobile-only" type="button" data-act="go-queue" title="Hàng đợi" aria-label="Hàng đợi">' + icon("list") + '</button>' +
+        topbarDiscussionBtnHtml() +
         '<button class="nav-btn ' + (state.fontMenuOpen ? "is-active" : "") + '" type="button" data-act="toggle-font-menu" title="Cỡ chữ" aria-label="Cỡ chữ" aria-haspopup="menu" aria-expanded="' + (!!state.fontMenuOpen) + '">' + icon("type") + '</button>' +
         '<button class="nav-btn" type="button" data-act="go-token" title="Token human" aria-label="Token human">' + icon("key") + '</button>' +
       '</div>' +
@@ -608,11 +613,12 @@ ${PANEL_CSS}
   }
 
   function kiwSectionHtml(sec, brief) {
-    return '<section class="kiw-section" data-section="' + sec.key + '">' +
+    const targetKey = "field:" + sec.key;
+    return '<section class="kiw-section' + pickableClass(targetKey) + '" data-section="' + sec.key + '" data-comment-target="' + esc(targetKey) + '"' + pickTargetAttrs(targetKey, "Trường " + sec.key) + '>' +
       '<div class="kiw-sec-head"><span class="kiw-sec-icon">' + icon(sec.icon) + '</span>' +
         '<span class="kiw-sec-name"><span class="kiw-sec-title">' + sec.label + '</span><span class="kiw-sec-sub">' + sec.sub + '</span></span>' +
-        '<span class="kiw-sec-count">' + sectionCount(sec.text) + '</span>' + discussionTriggerHtml(brief, "field:" + sec.key) + '</div>' +
-      '<div class="kiw-sec-body md-body" data-quote-target="field:' + esc(sec.key) + '">' + renderMarkdown(sec.text) + '</div>' +
+        '<span class="kiw-sec-count">' + sectionCount(sec.text) + '</span>' + pickSessionBadgeHtml(targetKey) + '</div>' +
+      '<div class="kiw-sec-body md-body" data-quote-target="' + esc(targetKey) + '">' + renderMarkdown(sec.text) + '</div>' +
     '</section>';
   }
 
@@ -630,18 +636,18 @@ ${PANEL_CSS}
       '<span class="kiw-meta-item">cập nhật ' + esc(fmtShort(brief.updatedAt)) + '</span>' +
       (brief.readyAt ? '<span class="kiw-meta-item">duyệt ' + esc(fmtShort(brief.readyAt)) + '</span>' : '') +
     '</div>';
+    const taskKey = "field:task";
+    const whyKey = "field:why";
     const main = '<div class="kiw-main">' + meta +
-      '<h2 class="kiw-title" data-target-context="field:task" data-quote-target="field:task">' + esc(brief.task) + '</h2>' +
-      '<div class="verify-actions">' + discussionTriggerHtml(brief, "field:task") + '</div>' +
-      '<div class="kiw-why md-body" data-target-context="field:why" data-quote-target="field:why">' + renderMarkdown(brief.why) + '</div>' +
-      '<div class="verify-actions">' + discussionTriggerHtml(brief, "field:why") + '</div>' +
+      '<h2 class="kiw-title' + pickableClass(taskKey) + '" data-target-context="field:task" data-quote-target="field:task" data-comment-target="' + esc(taskKey) + '"' + pickTargetAttrs(taskKey, "Trường task") + '>' + esc(brief.task) + pickSessionBadgeHtml(taskKey) + '</h2>' +
+      '<div class="kiw-why md-body' + pickableClass(whyKey) + '" data-target-context="field:why" data-quote-target="field:why" data-comment-target="' + esc(whyKey) + '"' + pickTargetAttrs(whyKey, "Trường why") + '>' + renderMarkdown(brief.why) + pickSessionBadgeHtml(whyKey) + '</div>' +
     '</div>';
     const tabs = '<div class="kiw-tabs" role="tablist" aria-label="Các phần của brief">' + sections.map(function (s) {
       return '<button class="kiw-tab ' + (s.key === active ? "is-active" : "") + '" type="button" role="tab" aria-selected="' + (s.key === active) + '" data-act="set-inner-tab" data-tab="' + s.key + '">' +
         icon(s.icon) + '<span class="kiw-tab-label">' + s.label + '</span><span class="kiw-tab-sub">' + s.sub + '</span><span class="kiw-tab-count">' + sectionCount(s.text) + '</span>' +
       '</button>';
     }).join("") + '</div>';
-    return head + '<div class="kiw-body inner-tabs">' + main + tabs +
+    return head + '<div class="kiw-body inner-tabs">' + (state.pickMode ? pickBarHtml() : "") + main + tabs +
       '<div class="kiw-tab-panel" role="tabpanel">' + kiwSectionHtml(activeSec, brief) + '</div>' +
     '</div>';
   }
@@ -849,8 +855,7 @@ ${PANEL_CSS}
   }
   function verifyActionsHtml(brief, item, opts) {
     const canEdit = opts.canEdit && brief.status !== "dropped" && brief.status !== "done";
-    const trigger = discussionTriggerHtml(brief, "item:" + item.id);
-    if (!canEdit) return trigger ? '<div class="verify-actions">' + trigger + '</div>' : "";
+    if (!canEdit) return "";
     const locked = !!item.lockedAt && item.group === "agent";
     const form = state.form && state.form.itemId === item.id ? state.form : null;
     if (form) {
@@ -876,17 +881,19 @@ ${PANEL_CSS}
     }
     actions += '<button class="btn ghost sm" type="button" data-act="definition-open" data-id="' + esc(item.id) + '" title="Sửa định nghĩa" aria-label="Sửa định nghĩa">' + icon("sliders") + '<span class="btn-text">Sửa định nghĩa</span></button>' +
       '<button class="btn ghost sm" type="button" data-act="delete-open" data-id="' + esc(item.id) + '" title="Xóa" aria-label="Xóa">' + icon("trash") + '<span class="btn-text">Xóa</span></button>';
-    actions += trigger;
     return '<div class="verify-actions">' + actions + '</div>';
   }
   function verifyCardHtml(brief, item, opts) {
     const locked = !!item.lockedAt && item.group === "agent";
     const pendingHuman = item.group === "human" && (item.state === "chưa-làm" || item.state === "chờ-human");
+    const targetKey = "item:" + item.id;
     const badges = [];
+    const pickBadge = pickSessionBadgeHtml(targetKey);
+    if (pickBadge) badges.push(pickBadge);
     if (pendingHuman) badges.push('<span class="badge no-dot need-badge" style="background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-line)">' + icon("clock") + ' cần bạn chốt</span>');
     if (locked) badges.push('<span class="badge state-locked no-dot">' + icon("lock") + ' đang khóa</span>');
     badges.push(stateBadge(item.state));
-    let html = '<article class="verify-card' + (pendingHuman ? " needs-human" : "") + (locked ? " is-locked" : "") + '" data-verify-code="' + esc(item.code) + '" data-verify-id="' + esc(item.id) + '">' +
+    let html = '<article class="verify-card' + (pendingHuman ? " needs-human" : "") + (locked ? " is-locked" : "") + pickableClass(targetKey) + '" data-verify-code="' + esc(item.code) + '" data-verify-id="' + esc(item.id) + '" data-comment-target="' + esc(targetKey) + '"' + pickTargetAttrs(targetKey, item.code) + '>' +
       '<div class="verify-head">' +
         '<div class="verify-code-wrap"><span class="code-badge">' + esc(item.code) + '</span><span class="group-tag ' + esc(item.group) + '">nhóm ' + esc(item.group) + '</span>' +
           '<span class="verify-meta"><span class="dot-sep"></span><span>cập nhật ' + esc(fmtShort(item.updatedAt)) + '</span></span>' +
@@ -1236,15 +1243,63 @@ ${PANEL_CSS}
     }
     return '<div class="discussion-quote">' + body + '</div>';
   }
-  function discussionTriggerHtml(brief, targetKey) {
-    const canStart = brief.status !== "dropped" && brief.status !== "done";
-    const sessions = sessionsForTarget(targetKey);
-    if (!canStart && !sessions.length) return "";
+  function pickTargetSelectable(targetKey) {
+    const brief = currentBrief();
+    if (!brief) return false;
+    const canEdit = brief.status !== "dropped" && brief.status !== "done";
+    return canEdit || sessionsForTarget(targetKey).length > 0;
+  }
+  function pickableClass(targetKey) {
+    return state.pickMode && pickTargetSelectable(targetKey) ? " is-pickable" : "";
+  }
+  function pickTargetAttrs(targetKey, label) {
+    if (!state.pickMode || !pickTargetSelectable(targetKey)) return "";
+    return ' tabindex="0" title="' + esc("Bàn luận về " + label) + '"';
+  }
+  function pickSessionBadgeHtml(targetKey) {
+    if (!state.pickMode) return "";
+    const openCount = sessionsForTarget(targetKey).filter(function (session) { return session.status === "open"; }).length;
+    if (!openCount) return "";
+    return '<span class="pick-session-badge">' + openCount + ' phiên mở</span>';
+  }
+  function topbarDiscussionBtnHtml() {
+    if ((state.screen !== "brief" && state.screen !== "run") || !state.detail) return "";
+    const brief = currentBrief();
+    if (!brief) return "";
+    const sessions = commentSessionsOf();
+    const canEdit = brief.status !== "dropped" && brief.status !== "done";
+    if (!canEdit && !sessions.length) return "";
     const openCount = sessions.filter(function (session) { return session.status === "open"; }).length;
-    const label = canStart ? (sessions.length ? "Bàn luận" : "Tạo bàn luận") : "Bàn luận";
-    const title = label + (openCount ? ", " + openCount + " phiên đang mở" : "");
+    const label = state.pickMode ? "Thoát chọn component bàn luận" : (openCount ? "Bàn luận, " + openCount + " phiên đang mở" : "Bàn luận");
     const badge = openCount ? '<span class="discussion-chat-badge">' + openCount + '</span>' : "";
-    return '<button class="btn ghost sm discussion-chat-btn" type="button" data-act="discussion-open-target" data-target="' + esc(targetKey) + '" title="' + esc(title) + '" aria-label="' + esc(label) + '">' + icon("chat") + badge + '</button>';
+    return '<button class="nav-btn discussion-top-btn' + (state.pickMode ? " is-active" : "") + '" type="button" data-act="discussion-pick-toggle" title="' + esc(label) + '" aria-label="' + esc(label) + '" aria-pressed="' + (!!state.pickMode) + '">' + icon("chat") + badge + '</button>';
+  }
+  function pickBarHtml() {
+    if (!state.pickMode) return "";
+    const brief = currentBrief();
+    if (!brief) return "";
+    const canEdit = brief.status !== "dropped" && brief.status !== "done";
+    const quote = state.quotePick && state.quotePick.text ? ' <span class="pick-bar-quote">Quote: "' + esc(state.quotePick.text.slice(0, 60)) + '"</span>' : "";
+    return '<div class="pick-bar" role="status">' + icon("chat") +
+      '<span class="pick-bar-text">' + (canEdit ? "Chọn component để bàn luận. Esc để thoát." : "Chọn component có phiên để xem. Esc để thoát.") + '</span>' + quote +
+    '</div>';
+  }
+  function openPickTarget(targetKey) {
+    const brief = currentBrief();
+    if (!brief) { state.pickMode = false; render(); return; }
+    const canStart = brief.status !== "dropped" && brief.status !== "done";
+    state.pickMode = false;
+    if (canStart) {
+      state.discussion = { mode: "create", targetKey: targetKey, sessionId: null, replyTo: null, menuOpen: false };
+    } else {
+      const sessions = sortedSessions(sessionsForTarget(targetKey));
+      if (!sessions.length) { render(); return; }
+      state.discussion = { mode: "session", targetKey: sessionTargetKey(sessions[0]), sessionId: sessions[0].id, replyTo: null, menuOpen: false };
+    }
+    state.reader = null;
+    state.transition = null;
+    state.form = null;
+    render();
   }
   function mentionSessionsSelectHtml(currentSessionId) {
     const others = commentSessionsOf().filter(function (session) { return session.id !== currentSessionId; });
@@ -1447,7 +1502,7 @@ ${PANEL_CSS}
         '</div>' +
         (canComment
           ? '<div class="discussion-composer">' + discussionComposerHtml(session) + '</div>'
-          : '<div class="discussion-foot-hint"><p class="section-hint">' + (session.status === "closed" ? "Phiên đã đóng; mở lại để bình luận." : "Brief đã đóng, chỉ đọc.") + '</p></div>');
+          : '<div class="discussion-foot-hint"><p class="section-hint">' + (canEdit ? "Phiên đã đóng; mở lại để bình luận." : "Brief đã đóng, chỉ đọc.") + '</p></div>');
     } else {
       main = '<div class="discussion-head"><div class="discussion-head-main"><div class="discussion-title-row"><h3 class="discussion-title">Bàn luận</h3></div></div>' +
         '<div class="discussion-head-actions">' + closeBtn + '</div></div>' +
@@ -1478,7 +1533,7 @@ ${PANEL_CSS}
     ];
     const mainHtml = droppedBanner(brief) + khungBriefHeaderHtml(brief) +
       '<div class="pane-work"><div class="pane-nav-wrap">' + tocHtml(tabs) + '</div>' +
-      '<div class="pane-content" id="pane-content" role="tabpanel">' + errorBannerHtml() + content + '</div></div>';
+      '<div class="pane-content" id="pane-content" role="tabpanel">' + errorBannerHtml() + pickBarHtml() + content + '</div></div>';
     const done = items.filter(function (v) { return v.state === "đạt"; }).length;
     let sideHtml = '<section class="side-block"><div class="side-label">Tóm tắt</div><dl class="side-facts">' +
       sideFactHtml("Trạng thái", statusBadge(brief.status)) +
@@ -1517,7 +1572,7 @@ ${PANEL_CSS}
     ];
     const mainHtml = droppedBanner(brief) + khungRunHeaderHtml(brief, run) +
       '<div class="pane-work"><div class="pane-nav-wrap">' + tocHtml(tabs) + '</div>' +
-      '<div class="pane-content" id="pane-content" role="tabpanel">' + errorBannerHtml() + content + '</div></div>';
+      '<div class="pane-content" id="pane-content" role="tabpanel">' + errorBannerHtml() + pickBarHtml() + content + '</div></div>';
     const sideHtml = wrapCardCompactHtml(run) +
       '<section class="side-block"><div class="side-label">Run</div><dl class="side-facts">' +
       sideFactHtml("Attempt", '<span class="mono">#' + run.attempt + '</span>') +
@@ -1594,14 +1649,91 @@ ${PANEL_CSS}
     applyWidths();
   }
 
+  const MORPH_KEY_ATTRS = ["id", "data-form", "data-act", "data-id", "data-target", "data-tab", "data-verify-id", "data-session-id", "data-comment-id"];
+  function morphKey(node) {
+    if (!node || node.nodeType !== 1) return "";
+    let key = "";
+    for (let i = 0; i < MORPH_KEY_ATTRS.length; i++) {
+      const name = MORPH_KEY_ATTRS[i];
+      const value = node.getAttribute(name);
+      if (value !== null) key += "|" + name + "=" + value;
+    }
+    return key;
+  }
+  function mustReplaceNode(current, next) {
+    if (current.nodeType !== next.nodeType) return true;
+    if (current.nodeType === 3 || current.nodeType === 8) return false;
+    if (current.nodeType !== 1) return true;
+    if (current.tagName !== next.tagName) return true;
+    if (current.tagName === "INPUT" || current.tagName === "TEXTAREA" || current.tagName === "SELECT") return true;
+    return morphKey(current) !== morphKey(next);
+  }
+  function morphNode(current, next) {
+    if (current.nodeType === 3 || current.nodeType === 8) {
+      if (current.nodeValue !== next.nodeValue) current.nodeValue = next.nodeValue;
+      return;
+    }
+    const attrs = current.attributes;
+    for (let i = attrs.length - 1; i >= 0; i--) {
+      const name = attrs[i].name;
+      if (!next.hasAttribute(name)) current.removeAttribute(name);
+    }
+    const nextAttrs = next.attributes;
+    for (let i = 0; i < nextAttrs.length; i++) {
+      const attr = nextAttrs[i];
+      if (current.getAttribute(attr.name) !== attr.value) current.setAttribute(attr.name, attr.value);
+    }
+    morphChildren(current, next);
+  }
+  function morphChildren(parent, nextParent) {
+    const oldNodes = Array.from(parent.childNodes);
+    const nextNodes = Array.from(nextParent.childNodes);
+    const used = new Set();
+    for (let i = 0; i < nextNodes.length; i++) {
+      const next = nextNodes[i];
+      let match = null;
+      const atPos = oldNodes[i];
+      if (atPos && !used.has(atPos) && !mustReplaceNode(atPos, next)) match = atPos;
+      if (!match) {
+        const key = morphKey(next);
+        if (key) {
+          for (let j = 0; j < oldNodes.length; j++) {
+            const candidate = oldNodes[j];
+            if (used.has(candidate)) continue;
+            if (morphKey(candidate) === key && !mustReplaceNode(candidate, next)) { match = candidate; break; }
+          }
+        }
+      }
+      let node;
+      if (match) {
+        used.add(match);
+        morphNode(match, next);
+        node = match;
+      } else {
+        node = document.importNode(next, true);
+      }
+      const ref = parent.childNodes[i] || null;
+      if (node !== ref) parent.insertBefore(node, ref);
+    }
+    for (let i = 0; i < oldNodes.length; i++) {
+      const old = oldNodes[i];
+      if (!used.has(old) && old.parentNode === parent) parent.removeChild(old);
+    }
+  }
+  function morphHtml(container, html) {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    morphChildren(container, template.content);
+  }
+
   function render(opts) {
     opts = opts || {};
     const prevPane = document.querySelector(".pane-content");
     const prevPaneScroll = prevPane ? prevPane.scrollTop : 0;
     const prevKiwBody = document.querySelector(".khung-info-widget .kiw-body");
     const prevKiwScroll = prevKiwBody ? prevKiwBody.scrollTop : 0;
-    document.body.dataset.fontSize = state.fontSize;
-    if (app) app.innerHTML = screenHtml() + readerModalHtml() + transitionModalHtml() + discussionModalHtml() + deepWarnHtml();
+    if (document.body.dataset.fontSize !== state.fontSize) document.body.dataset.fontSize = state.fontSize;
+    if (app) morphHtml(app, screenHtml() + readerModalHtml() + transitionModalHtml() + discussionModalHtml() + deepWarnHtml());
     applyWidths();
     const newPane = document.querySelector(".pane-content");
     if (newPane) newPane.scrollTop = state.paneReset ? 0 : prevPaneScroll;
@@ -1945,6 +2077,24 @@ ${PANEL_CSS}
 
   // ---------- Sự kiện ----------
   document.addEventListener("click", function (e) {
+    if (!state.pickMode) return;
+    const targetEl = e.target && e.target.closest ? e.target : null;
+    if (!targetEl) return;
+    if (targetEl.closest('[data-act="discussion-pick-toggle"]')) return;
+    if (targetEl.closest('[data-act="set-inner-tab"]')) return;
+    const pickEl = targetEl.closest("[data-comment-target]");
+    if (pickEl && pickEl.classList.contains("is-pickable")) {
+      e.preventDefault();
+      e.stopPropagation();
+      openPickTarget(pickEl.getAttribute("data-comment-target") || "");
+      return;
+    }
+    state.pickMode = false;
+    render();
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  document.addEventListener("click", function (e) {
     if (state.fontMenuOpen) {
       const inMenu = e.target.closest && e.target.closest(".font-menu");
       const onTrigger = e.target.closest && e.target.closest('[data-act="toggle-font-menu"]');
@@ -1996,24 +2146,11 @@ ${PANEL_CSS}
       case "brief-edit-open": state.briefEditOpen = true; state.form = null; render(); break;
       case "brief-edit-cancel": state.briefEditOpen = false; render(); break;
       case "form-cancel": state.form = null; render(); break;
-      case "discussion-open-target": {
-        const targetKey = el.dataset.target || "";
-        const brief = currentBrief();
-        if (!brief) break;
-        const canStart = brief.status !== "dropped" && brief.status !== "done";
-        if (canStart) {
-          state.discussion = { mode: "create", targetKey: targetKey, sessionId: null, replyTo: null, menuOpen: false };
-        } else {
-          const sessions = sortedSessions(sessionsForTarget(targetKey));
-          if (!sessions.length) break;
-          state.discussion = { mode: "session", targetKey: sessionTargetKey(sessions[0]), sessionId: sessions[0].id, replyTo: null, menuOpen: false };
-        }
-        state.reader = null;
-        state.transition = null;
-        state.form = null;
+      case "discussion-pick-toggle":
+        state.pickMode = !state.pickMode;
+        state.fontMenuOpen = false;
         render();
         break;
-      }
       case "discussion-new": {
         const brief = currentBrief();
         if (!state.discussion || !brief || brief.status === "dropped" || brief.status === "done") break;
@@ -2232,6 +2369,16 @@ ${PANEL_CSS}
       const step = e.key === "ArrowRight" ? 16 : -16;
       dragWidth(resizeHandle, state.railWidth, state.sideWidth, step);
       saveWidths();
+      return;
+    }
+    if (e.key === "Escape" && state.pickMode) {
+      state.pickMode = false;
+      render();
+      return;
+    }
+    if (state.pickMode && (e.key === "Enter" || e.key === " ") && e.target && e.target.matches && e.target.matches("[data-comment-target].is-pickable")) {
+      e.preventDefault();
+      openPickTarget(e.target.getAttribute("data-comment-target") || "");
       return;
     }
     if (e.key === "Escape" && state.discussion) {

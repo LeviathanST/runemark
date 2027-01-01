@@ -1,5 +1,5 @@
 {
-  "source": "khung.html (mock Khung); sinh tự động, không sửa tay. Bổ sung theo AC-17: hai giá trị grid-template-columns hai cột cho màn hàng đợi. Bổ sung theo AC-19: cursor col-resize, touch-action, z-index, width 2px cho tay kéo và outline-offset cho focus. Bổ sung theo AC-20: z-index 75 cho tay kéo nằm trên scrim của modal. Bổ sung theo AC-20 và AC-21: modal và scrim định vị absolute trong cột giữa, animation modal-drop-in. Bổ sung theo AC-24 và AC-25: clamp 4 dòng, nút Xem thêm, modal đọc nội dung dài, cột Trường 148px cho bảng Info. Bổ sung theo AC-29: dòng hint của refs trong journal. Bổ sung theo AC-29: bo góc hai đầu của cặp ref + trạng thái dính liền. Bổ sung theo AC-29: màu theo trạng thái cho chip status. Bổ sung theo AC-6: modal phiên bàn luận hai cột, list phiên, timeline phẳng, composer và menu thao tác. Bổ sung theo AC-6: chip quote từ bôi đen, nguồn quote, tô nền đoạn quote và banner cảnh báo nội dung đích đã đổi.",
+  "source": "khung.html (mock Khung); sinh tự động, không sửa tay. Bổ sung theo AC-17: hai giá trị grid-template-columns hai cột cho màn hàng đợi. Bổ sung theo AC-19: cursor col-resize, touch-action, z-index, width 2px cho tay kéo và outline-offset cho focus. Bổ sung theo AC-20: z-index 75 cho tay kéo nằm trên scrim của modal. Bổ sung theo AC-20 và AC-21: modal và scrim định vị absolute trong cột giữa, animation modal-drop-in. Bổ sung theo AC-24 và AC-25: clamp 4 dòng, nút Xem thêm, modal đọc nội dung dài, cột Trường 148px cho bảng Info. Bổ sung theo AC-29: dòng hint của refs trong journal. Bổ sung theo AC-29: bo góc hai đầu của cặp ref + trạng thái dính liền. Bổ sung theo AC-29: màu theo trạng thái cho chip status. Bổ sung theo AC-6: modal phiên bàn luận hai cột, list phiên, timeline phẳng, composer và menu thao tác. Bổ sung theo AC-6: chip quote từ bôi đen, nguồn quote, tô nền đoạn quote và banner cảnh báo nội dung đích đã đổi. Bổ sung theo AC-6: nút chat topbar, thanh chọn component, badge phiên mở theo component và outline đích chọn được.",
   "fontFaceSha256": "8d64eac7173e4c613cc5cd21e21b34553b0ab8e7b84ad8542ea748185f725acb",
   "tokens": {
     "--demo-h": "40px",
@@ -761,6 +761,7 @@
     "margin-left: -4px",
     "margin-left: 0",
     "margin-left: 6px",
+    "margin-left: 8px",
     "margin-left: auto",
     "margin-right: -4px",
     "margin-right: 0",
@@ -877,6 +878,8 @@
     "order: 5",
     "outline-offset: -2px",
     "outline-offset: 2px",
+    "outline: 1px dashed var(--accent-line)",
+    "outline: 2px solid var(--accent)",
     "outline: 2px solid var(--focus)",
     "outline: none",
     "overflow-wrap: anywhere",
@@ -1164,6 +1167,7 @@
     "transition: transform 160ms ease, background-color var(--ease), color var(--ease)",
     "vertical-align: -1px",
     "vertical-align: -3px",
+    "vertical-align: middle",
     "vertical-align: top",
     "white-space: normal",
     "white-space: nowrap",

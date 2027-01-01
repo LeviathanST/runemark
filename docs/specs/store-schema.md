@@ -76,7 +76,7 @@ Không có luồng người dùng ở spec này. Store chỉ được đụng qu
 - Migration v6 mở `CHECK` của `briefs.status` để nhận `done`; dữ liệu briefs, runs, verify_items và journal giữ nguyên.
 - Migration v7 thêm `excerpt` và `excerpt_line` vào `journal_anchors`; anchor cũ để null.
 - Migration v8 thêm bốn bảng `comment_sessions`, `brief_comments`, `comment_mentions`, `comment_session_events` cùng index; dữ liệu cũ giữ nguyên. Luật chi tiết ở [brief-comments.md](brief-comments.md).
-- Migration v9 thêm cột `quote_source TEXT NOT NULL DEFAULT ''` vào `brief_comments`; row cũ có chuỗi rỗng, không suy lại nguồn.
+- Migration v10 thêm cột `quote_source TEXT NOT NULL DEFAULT ''` vào `brief_comments`; row cũ có chuỗi rỗng, không suy lại nguồn.
 - Đã áp thì không quay lui tự động. Lý do và cách khôi phục nằm ở backup, thuộc câu hỏi mở bên dưới.
 
 ## Acceptance criteria

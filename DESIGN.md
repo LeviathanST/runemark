@@ -98,7 +98,8 @@ Chuẩn thiết kế của panel runemark: bố cục, token, thành phần và 
 - Nút trong `.verify-actions` và `.form-actions` hiện nhãn chữ (cỡ 12px, padding 0 10px, gap 6px), không bị ép về nút vuông 32px (AC-27).
 - Chuyển trạng thái là nút nhanh `Đạt`, `Chưa đạt`, `Chưa kiểm` trên card; cần evidence hay reason thì mở popup dùng lại `.reader-modal` / `.reader-scrim` (cùng kiểu với modal đọc nội dung), có `Lưu kết quả` và `Hủy`.
 - Sửa một kết quả đã chốt là nút `Sửa` mở panel inline `.inline-form` (trạng thái, evidence, reason) với `Lưu kết quả` và `Hủy`; panel này chỉ hiện sau khi bấm `Sửa`.
-- Nút chat bàn luận trong `.verify-actions` và `.kiw-sec-head` là nút icon 28px, badge số phiên đang mở nằm góc trên phải, nền `--accent`, chữ `--accent-ink`; badge ẩn khi không có phiên mở.
+- Nút chat bàn luận duy nhất nằm ở `topbar-actions`, icon 30px, badge tổng số phiên đang mở ở góc trên phải nền `--accent`, chữ `--accent-ink`; nút active khi đang ở chế độ chọn component; không còn nút chat trong `.verify-actions` hay `.kiw-sec-head`.
+- Chế độ chọn component: `.pick-bar` dính đầu vùng nội dung, nền `--accent-soft`, viền `--accent-line`, chữ `--text`; mọi đích bàn luận có `.is-pickable`, outline `1px dashed var(--accent-line)` và hover/focus `outline: 2px solid var(--accent)`; đích có phiên đang mở hiện `.pick-session-badge` nền `--accent-soft`, viền `--accent-line`, chữ `--accent`, chữ mono 10.5px.
 
 ## Modal phiên bàn luận
 

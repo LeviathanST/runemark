@@ -80,7 +80,7 @@ describe("migrations", () => {
     migrate(db, migrations);
 
     const version = db.query("PRAGMA user_version").get() as { user_version: number };
-    expect(version.user_version).toBe(9);
+    expect(version.user_version).toBe(10);
     expect(db.query("SELECT COUNT(*) AS count FROM pragma_table_info('journal_anchors') WHERE name IN ('excerpt', 'excerpt_line')").get()).toEqual({ count: 2 });
     for (const table of ["comment_sessions", "brief_comments", "comment_mentions", "comment_session_events"]) {
       expect(
@@ -99,7 +99,7 @@ describe("migrations", () => {
     expect(db.query("SELECT status FROM briefs WHERE id = 'b1'").get()).toEqual({ status: "done" });
   });
 
-  it("AC-1 migration v9 adds quote_source empty for existing comments", () => {
+  it("AC-1 migration v10 adds quote_source empty for existing comments", () => {
     const db = new Database(":memory:");
     db.exec("PRAGMA foreign_keys = ON;");
     migrate(db, migrations.filter((migration) => migration.version <= 8));
@@ -123,7 +123,7 @@ describe("migrations", () => {
     migrate(db, migrations);
 
     const version = db.query("PRAGMA user_version").get() as { user_version: number };
-    expect(version.user_version).toBe(9);
+    expect(version.user_version).toBe(10);
     expect(db.query("SELECT quote, quote_source FROM brief_comments WHERE id = 'c1'").get()).toEqual({
       quote: "old quote",
       quote_source: "",
