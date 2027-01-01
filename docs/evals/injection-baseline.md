@@ -10,6 +10,14 @@ model: opencode default
 
 Ngày 2027-01-01, chạy bộ `eval/run.ts` trên host OpenCode với model default. Mỗi run dùng session binding thật qua `agent_sessions`, plugin tự inject hard rules, protocol theo phase và pointer, và ghi `injected.jsonl` ở sandbox home. Trace và `eval/results/` không commit.
 
+![OpenCode injection baseline chart](injection-baseline.png)
+
+Chart sinh từ dữ liệu baseline [injection-baseline.json](injection-baseline.json) bằng `python3 eval/chart.py` (Pillow, không cần matplotlib). Chạy lại khi có baseline mới:
+
+```sh
+python3 eval/chart.py docs/evals/injection-baseline.json docs/evals/injection-baseline.png
+```
+
 ## Cách chạy
 
 - Baseline 12 scenario, mỗi scenario 1 run, chạy song song từng nhóm 6 process độc lập:
