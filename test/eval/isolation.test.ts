@@ -69,6 +69,7 @@ describe("eval isolation", () => {
     expect(env.RUNEMARK_SESSION_KEY).toBe("sess-key-1");
     expect(env.RUNEMARK_BRIEF_ID).toBe("brief-1");
     expect(env.RUNEMARK_PROJECT_ID).toBe("project-1");
+    expect(env.RUNEMARK_PHASE).toBe("run");
     expect(env.RUNEMARK_EVAL_SCENARIO).toBe("context-awareness");
     expect(env.RUNEMARK_EVAL_RUN).toBe("2");
     expect(env.RUNEMARK_EVAL_INJECTION_LOG).toContain("injected.jsonl");

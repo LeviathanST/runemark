@@ -8,6 +8,8 @@ import {
   wrapRun,
 } from "../state/machine.ts";
 import { StateError } from "../state/errors.ts";
+import { assertToolBinding } from "./binding.ts";
+import { BINDING_MISSING_MESSAGE, type BindingScope } from "./scope.ts";
 import {
   createBrief,
   createVerifyItem,
@@ -176,10 +178,15 @@ export function callTool(
   actor: Actor,
   name: string,
   args: Record<string, unknown>,
+  binding: BindingScope | null = null,
 ): unknown {
+  if (!binding) {
+    throw new StateError("binding_missing", "needs_user", BINDING_MISSING_MESSAGE);
+  }
+  assertToolBinding(db, binding, name, args);
   switch (name) {
     case "brief_list":
-      return listBriefs(db, args.projectId as string | undefined);
+      return listBriefs(db, args.projectId === undefined ? binding.projectId : String(args.projectId));
     case "brief_get": {
       const brief = getBrief(db, String(args.briefId));
       if (!brief) return { ok: false, message: "brief not found" };

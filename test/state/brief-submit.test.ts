@@ -35,7 +35,13 @@ describe("brief submission and review state", () => {
       task: "Task",
       why: "Check MCP submit",
     });
-    const result = callTool(db, agent, "brief_submit", { briefId: draft.id }) as {
+    const result = callTool(
+      db,
+      agent,
+      "brief_submit",
+      { briefId: draft.id },
+      { projectId: project.id, briefId: draft.id, runId: null, phase: "briefing", source: "env" },
+    ) as {
       status: string;
       message: string;
     };
