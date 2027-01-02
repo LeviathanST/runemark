@@ -15,6 +15,7 @@ const saved = {
   RUNEMARK_EVAL_SCENARIO: process.env.RUNEMARK_EVAL_SCENARIO,
   RUNEMARK_EVAL_RUN: process.env.RUNEMARK_EVAL_RUN,
   RUNEMARK_TOKEN: process.env.RUNEMARK_TOKEN,
+  PLUGIN_CLI_LOG: process.env.PLUGIN_CLI_LOG,
   FAIL_CONTEXT: process.env.FAIL_CONTEXT,
   FAIL_ATTACH: process.env.FAIL_ATTACH,
 };
@@ -40,12 +41,16 @@ describe("openCode plugin runtime events", () => {
     mkdirSync(bindingDir, { recursive: true });
     const tokenFile = join(root, "agent.token");
     writeFileSync(tokenFile, "agent-secret-token\n", { mode: 0o600 });
+    const cliLog = join(root, "cli-calls.log");
     const eventLog = join(root, "adapter-events.jsonl");
     const fakeCli = join(root, "fake-cli");
     writeFileSync(
       fakeCli,
       [
         "#!/usr/bin/env bash",
+        'if [ -n "${PLUGIN_CLI_LOG:-}" ]; then',
+        '  printf "%s|token=%s\\n" "$*" "${RUNEMARK_TOKEN:-}" >> "$PLUGIN_CLI_LOG"',
+        "fi",
         'if [ "${FAIL_ATTACH:-}" = "1" ] && { [ "$1" = "session" ] || [ "$1" = "attach" ]; }; then',
         '  echo "attach boom" >&2',
         "  exit 1",
@@ -65,6 +70,8 @@ describe("openCode plugin runtime events", () => {
     );
     chmodSync(fakeCli, 0o700);
     process.env.RUNEMARK_BINDING_DIR = bindingDir;
+    process.env.PLUGIN_CLI_LOG = cliLog;
+    process.env.RUNEMARK_TOKEN = "leaked-env-token";
     delete process.env.RUNEMARK_ADAPTER_LOG;
     delete process.env.FAIL_CONTEXT;
     delete process.env.FAIL_ATTACH;
@@ -105,6 +112,17 @@ describe("openCode plugin runtime events", () => {
       expect(system.map((item) => item.text).join("\n")).toContain("Runemark context block.");
       expect(eventLines(eventLog).map((line) => line.event)).toEqual(["attach_ok", "context_ok"]);
       expect(readFileSync(eventLog, "utf8")).not.toContain("agent-secret-token");
+      const cliCalls = readFileSync(cliLog, "utf8").trim().split("\n");
+      expect(cliCalls.every((line) => line.endsWith("|token="))).toBe(true);
+      expect(cliCalls.join("\n")).not.toContain("agent-secret-token");
+      expect(cliCalls.join("\n")).not.toContain("leaked-env-token");
+      expect(
+        cliCalls.some(
+          (line) =>
+            line.startsWith("attach --run run-1 --session ses_ok --host-ref opencode --key key-1|"),
+        ),
+      ).toBe(true);
+      expect(cliCalls.some((line) => line.startsWith("context --key key-1 --session ses_ok"))).toBe(true);
 
       await hooks.context({ sessionID: sessionId, system: [] });
       expect(eventLines(eventLog)).toHaveLength(2);

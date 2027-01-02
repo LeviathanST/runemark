@@ -7,8 +7,6 @@ import { dirname, join } from "node:path";
 // Runemark context (hard rules, phase protocol, pointer) before every model call.
 type Binding = {
   url?: string;
-  tokenFile?: string;
-  token?: string;
   cli?: string;
   skillDir?: string;
   sessionKey?: string;
@@ -82,7 +80,6 @@ function envBinding(): Binding | null {
   if (!sessionKey && !runId) return null;
   return {
     url: process.env.RUNEMARK_URL ?? "http://127.0.0.1:7878",
-    token: process.env.RUNEMARK_TOKEN,
     cli: process.env.RUNEMARK_CLI ?? "runemark",
     skillDir: process.env.RUNEMARK_SKILL_DIR,
     sessionKey,
@@ -102,21 +99,12 @@ function resolveBinding(sessionID: string): ResolvedBinding {
 }
 
 function cliEnv(binding: Binding): Record<string, string | undefined> {
-  let token = binding.token;
-  if (binding.tokenFile) {
-    try {
-      token = readFileSync(binding.tokenFile, "utf8").trim();
-    } catch (error) {
-      throw new Error(`cannot read agent token ${binding.tokenFile}: ${errorMessage(error)}`);
-    }
-    if (!token) throw new Error(`empty agent token file ${binding.tokenFile}`);
-  }
   const env: Record<string, string | undefined> = {
     ...process.env,
     RUNEMARK_URL: binding.url ?? process.env.RUNEMARK_URL ?? "http://127.0.0.1:7878",
     RUNEMARK_HOST: binding.hostRef ?? process.env.RUNEMARK_HOST ?? "opencode",
   };
-  if (token) env.RUNEMARK_TOKEN = token;
+  delete env.RUNEMARK_TOKEN;
   if (binding.cli) env.RUNEMARK_CLI = binding.cli;
   if (binding.skillDir) env.RUNEMARK_SKILL_DIR = binding.skillDir;
   if (binding.briefId) env.RUNEMARK_BRIEF_ID = binding.briefId;
@@ -195,7 +183,9 @@ export default {
           });
         }
         if (binding.runId) {
-          execFileSync(cli, ["attach", "--run", binding.runId, "--session", sessionID, "--host-ref", hostRef], {
+          const attachArgs = ["attach", "--run", binding.runId, "--session", sessionID, "--host-ref", hostRef];
+          if (binding.sessionKey) attachArgs.push("--key", binding.sessionKey);
+          execFileSync(cli, attachArgs, {
             env,
             stdio: "ignore",
           });

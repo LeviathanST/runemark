@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 export type OpencodeBinding = {
   url: string;
-  tokenFile: string;
   cli: string;
   skillDir: string;
   sessionKey: string;
