@@ -26,10 +26,13 @@ import {
   listCommentSessionEvents,
   listRunsByBrief,
   listVerifyByBrief,
+  markBriefSubmitted,
   nextAttempt,
+  nowIso,
   purgeBrief,
   recordAnchors,
   removeVerifyItem,
+  touchBrief,
   touchCommentSession,
   updateBriefFields,
   updateCommentSessionStatus,
@@ -67,9 +70,7 @@ const BRIEF_NOT_READY = "brief_not_ready";
 const REASON_REQUIRED = "reason_required";
 const INVALID_TRANSITION = "invalid_transition";
 
-function now(): string {
-  return new Date().toISOString();
-}
+const now = nowIso;
 
 function requireHuman(actor: Actor): void {
   if (actor.kind !== "human") {
@@ -125,7 +126,11 @@ export function approveBrief(db: Database, briefId: string, actor: Actor): Brief
   if (brief.status !== "draft") {
     throw new StateError("brief_not_draft", "needs_user", "Only a draft brief can be approved");
   }
-  const ready = updateBriefFields(db, briefId, { status: "ready", readyAt: now() });
+  const ready = updateBriefFields(db, briefId, {
+    status: "ready",
+    readyAt: now(),
+    submittedAt: brief.submittedAt ?? now(),
+  });
   addJournal(db, {
     briefId,
     type: "gate_approved",
@@ -133,6 +138,18 @@ export function approveBrief(db: Database, briefId: string, actor: Actor): Brief
     decision: "brief approved",
   });
   return ready;
+}
+
+export function submitBrief(db: Database, briefId: string, actor: Actor): Brief {
+  if (actor.kind !== "agent") {
+    throw new StateError("agent_only", "needs_user", "Only the agent can submit a brief");
+  }
+  const brief = requireBrief(db, briefId);
+  requireEditableBrief(brief);
+  if (brief.status !== "draft") {
+    throw new StateError("brief_not_draft", "needs_user", "Only a draft brief can be submitted");
+  }
+  return markBriefSubmitted(db, briefId);
 }
 
 export function dropBrief(db: Database, briefId: string, actor: Actor): Brief {
@@ -277,6 +294,7 @@ export function addVerifyItem(
   const active = getActiveRun(db, briefId);
   const item = createVerifyItem(db, { briefId, code, group: input.group, text });
   applyBriefChangeStatus(db, brief, active);
+  if (brief.status === "draft") touchBrief(db, brief.id);
   addJournal(db, {
     briefId,
     runId: active?.id ?? null,
@@ -332,6 +350,7 @@ export function editVerifyDefinition(
   const active = getActiveRun(db, brief.id);
   updateVerifyItem(db, itemId, { ...changes, lockedAt: null });
   applyBriefChangeStatus(db, brief, active);
+  if (brief.status === "draft") touchBrief(db, brief.id);
   addJournal(db, {
     briefId: brief.id,
     runId: active?.id ?? null,
@@ -358,6 +377,7 @@ export function deleteVerifyItem(
   const active = getActiveRun(db, brief.id);
   removeVerifyItem(db, itemId);
   applyBriefChangeStatus(db, brief, active);
+  if (brief.status === "draft") touchBrief(db, brief.id);
   addJournal(db, {
     briefId: brief.id,
     runId: active?.id ?? null,
@@ -531,24 +551,13 @@ export function transitionVerify(
   return updated;
 }
 
-export function wrapRun(
+export function wrapIssuesForRun(
   db: Database,
   runId: string,
-  actor: Actor,
   options: { declareEmpty?: boolean } = {},
-): Run {
-  if (options.declareEmpty && actor.kind !== "human") {
-    throw new StateError(HUMAN_ONLY, "needs_user", "Only the human can declare an empty run");
-  }
-  const run = requireOpenRun(db, runId);
+): Issue[] {
+  const run = requireRun(db, runId);
   const agentJournalCount = countAgentJournal(db, runId);
-  if (options.declareEmpty && agentJournalCount > 0) {
-    throw new StateError(
-      "journal_not_empty",
-      "needs_user",
-      "declareEmpty is only allowed when the run has no agent journal entry",
-    );
-  }
   const items = listVerifyByBrief(db, run.briefId);
   const issues: Issue[] = [];
 
@@ -615,8 +624,31 @@ export function wrapRun(
       message: "No agent journal entry in this run; confirm no decision was worth recording",
     });
   }
+  return issues;
+}
+
+export function wrapRun(
+  db: Database,
+  runId: string,
+  actor: Actor,
+  options: { declareEmpty?: boolean } = {},
+): Run {
+  if (options.declareEmpty && actor.kind !== "human") {
+    throw new StateError(HUMAN_ONLY, "needs_user", "Only the human can declare an empty run");
+  }
+  const run = requireOpenRun(db, runId);
+  const agentJournalCount = countAgentJournal(db, runId);
+  if (options.declareEmpty && agentJournalCount > 0) {
+    throw new StateError(
+      "journal_not_empty",
+      "needs_user",
+      "declareEmpty is only allowed when the run has no agent journal entry",
+    );
+  }
+  const issues = wrapIssuesForRun(db, runId, options);
 
   if (issues.length) {
+    const items = listVerifyByBrief(db, run.briefId);
     const locked = new Set<string>();
     for (const issue of issues) {
       if (issue.kind !== "needs_user" || !issue.itemId || locked.has(issue.itemId)) continue;
@@ -645,6 +677,7 @@ export function wrapRun(
     });
   }
 
+  const items = listVerifyByBrief(db, run.briefId);
   const verifyStates = JSON.stringify(
     items.map((item) => ({ id: item.id, code: item.code, state: item.state, reason: item.reason })),
   );

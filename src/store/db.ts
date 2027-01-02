@@ -319,9 +319,38 @@ CREATE INDEX idx_comment_session_events_session ON comment_session_events(sessio
     },
   },
   {
+    version: 9,
+    up: (db) => {
+      const briefColumns = db.query("PRAGMA table_info(briefs)").all() as { name: string }[];
+      if (!briefColumns.some((column) => column.name === "submitted_at")) {
+        db.exec("ALTER TABLE briefs ADD COLUMN submitted_at TEXT;");
+      }
+      db.exec(`
+CREATE TABLE IF NOT EXISTS agent_sessions (
+  session_key TEXT PRIMARY KEY,
+  session_id TEXT,
+  host_ref TEXT NOT NULL,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  brief_id TEXT REFERENCES briefs(id) ON DELETE CASCADE,
+  attached_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  UNIQUE (host_ref, session_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_brief ON agent_sessions(brief_id);
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_last_seen ON agent_sessions(last_seen_at);
+`);
+    },
+  },
+  {
     version: 10,
     up: (db) => {
-      db.exec("ALTER TABLE brief_comments ADD COLUMN quote_source TEXT NOT NULL DEFAULT '';");
+      const table = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'brief_comments'").get();
+      if (!table) return;
+      const commentColumns = db.query("PRAGMA table_info(brief_comments)").all() as { name: string }[];
+      if (!commentColumns.some((column) => column.name === "quote_source")) {
+        db.exec("ALTER TABLE brief_comments ADD COLUMN quote_source TEXT NOT NULL DEFAULT '';");
+      }
     },
   },
 ];

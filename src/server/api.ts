@@ -1,7 +1,15 @@
 import type { Database } from "bun:sqlite";
 import { TOOL_NAMES } from "../mcp/tool-names.ts";
 import { callTool } from "../mcp/tools.ts";
-import { pointerForRun } from "../pointer.ts";
+import { resolveRequestBinding } from "../mcp/binding.ts";
+import { pointerStateForBrief, pointerStateForProject, pointerStateForRun } from "../pointer.ts";
+import {
+  attachSessionClaim,
+  openOptionsForProject,
+  releaseSession,
+  reserveSession,
+  touchSessionContext,
+} from "../sessions.ts";
 import {
   createBrief,
   createMachine,
@@ -72,6 +80,12 @@ function actorFor(db: Database, request: Request): Actor | null {
 function requireHuman(actor: Actor): void {
   if (actor.kind !== "human") {
     throw new StateError(HUMAN_ONLY, "needs_user", "This action requires a human token");
+  }
+}
+
+function requireAgent(actor: Actor): void {
+  if (actor.kind !== "agent") {
+    throw new StateError("agent_only", "needs_user", "This action requires an agent token");
   }
 }
 
@@ -345,7 +359,88 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
       }
 
       if (method === "GET" && parts.length === 4 && parts[1] === "runs" && parts[3] === "pointer") {
-        return json({ ok: true, pointer: pointerForRun(db, parts[2]) });
+        const state = pointerStateForRun(db, parts[2]);
+        return json({ ok: true, phase: state.phase, changed: Boolean(state.changed), pointer: state.text });
+      }
+
+      if (method === "GET" && parts.length === 4 && parts[1] === "briefs" && parts[3] === "pointer") {
+        const state = pointerStateForBrief(db, parts[2]);
+        return json({ ok: true, phase: state.phase, changed: false, pointer: state.text });
+      }
+
+      if (method === "GET" && parts.length === 4 && parts[1] === "projects" && parts[3] === "pointer") {
+        const state = pointerStateForProject(db, parts[2]);
+        return json({ ok: true, phase: state.phase, changed: false, pointer: state.text });
+      }
+
+      if (method === "GET" && parts.length === 4 && parts[1] === "projects" && parts[3] === "open-options") {
+        requireHuman(actor);
+        const options = openOptionsForProject(db, parts[2]);
+        if (!options) return json({ ok: false, message: "project not found" }, 404);
+        return json({ ok: true, ...options });
+      }
+
+      if (method === "POST" && path === "/api/sessions/reserve") {
+        requireHuman(actor);
+        const body = (await request.json()) as {
+          hostRef?: string;
+          projectId?: string;
+          briefId?: string | null;
+          takeover?: boolean;
+        };
+        const result = reserveSession(db, {
+          hostRef: String(body.hostRef ?? ""),
+          projectId: String(body.projectId ?? ""),
+          briefId: body.briefId ? String(body.briefId) : null,
+          takeover: Boolean(body.takeover),
+        });
+        return json({
+          ok: true,
+          sessionKey: result.sessionKey,
+          session: result.session,
+          resume: result.resume,
+        });
+      }
+
+      if (method === "POST" && path === "/api/sessions/attach") {
+        requireAgent(actor);
+        const body = (await request.json()) as { key?: string; sessionId?: string; hostRef?: string };
+        const session = attachSessionClaim(db, {
+          key: String(body.key ?? ""),
+          sessionId: String(body.sessionId ?? ""),
+          hostRef: body.hostRef === undefined ? undefined : String(body.hostRef),
+        });
+        return json({ ok: true, session });
+      }
+
+      if (method === "POST" && path === "/api/sessions/context") {
+        requireAgent(actor);
+        const body = (await request.json()) as { key?: string; sessionId?: string; runId?: string };
+        const context = touchSessionContext(db, {
+          key: String(body.key ?? ""),
+          sessionId: String(body.sessionId ?? ""),
+          runId: body.runId === undefined ? undefined : String(body.runId),
+        });
+        const state = context.run
+          ? pointerStateForRun(db, context.run.id)
+          : context.brief
+            ? pointerStateForBrief(db, context.brief.id)
+            : pointerStateForProject(db, context.session.projectId);
+        return json({
+          ok: true,
+          phase: state.phase,
+          changed: Boolean(state.changed),
+          pointer: state.text,
+          briefId: context.session.briefId,
+          runId: context.run?.id ?? null,
+        });
+      }
+
+      if (method === "POST" && path === "/api/sessions/release") {
+        requireHuman(actor);
+        const body = (await request.json()) as { key?: string };
+        releaseSession(db, String(body.key ?? ""));
+        return json({ ok: true });
       }
 
       if (method === "POST" && parts.length === 4 && parts[1] === "runs" && parts[3] === "wrap") {
@@ -402,8 +497,9 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
           return json({ ok: false, message: `unknown tool ${name}` }, 404);
         }
         try {
+          const binding = resolveRequestBinding(db, request.headers);
           const body = (await request.json()) as Record<string, unknown>;
-          return json({ ok: true, result: callTool(db, actor, name, body) });
+          return json({ ok: true, result: callTool(db, actor, name, body, binding) });
         } catch (error) {
           if (error instanceof StateError) {
             return json({

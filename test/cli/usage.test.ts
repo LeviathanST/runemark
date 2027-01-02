@@ -81,7 +81,14 @@ describe("cli usage errors", () => {
         args: ["attach", "--run", "r1"],
         usage: "runemark attach --run <runId> --session <sessionId>",
       },
-      { args: ["pointer"], usage: "runemark pointer --run <runId>" },
+      {
+        args: ["pointer"],
+        usage: "runemark pointer --run <runId> | --brief <briefId> | --project <projectId>",
+      },
+      {
+        args: ["context"],
+        usage: "runemark context --run <runId> | --brief <briefId> | --project <projectId>",
+      },
       { args: ["journal", "add"], usage: "runemark journal add --brief <briefId>" },
       {
         args: ["journal", "add", "--brief", "b1", "--decision", "d"],
@@ -345,5 +352,87 @@ describe("brief list output", () => {
     } finally {
       server.stop(true);
     }
+  });
+});
+
+describe("pointer and context output", () => {
+  it("resolves brief, project and run pointers and returns injected context", async () => {
+    await withTempServer(async (env) => {
+      const project = await env.post("/api/projects", env.humanHeaders, {
+        remote: "github.com/test/context",
+      });
+      const projectId = project.project.id;
+      const draft = (
+        await env.post("/api/briefs", env.humanHeaders, {
+          projectId,
+          slug: "draft-context",
+          task: "Draft",
+          why: "Check",
+        })
+      ).brief;
+      const ready = (
+        await env.post("/api/briefs", env.humanHeaders, {
+          projectId,
+          slug: "ready-context",
+          task: "Ready",
+          why: "Check",
+        })
+      ).brief;
+      await env.post(`/api/briefs/${ready.id}/verify`, env.humanHeaders, {
+        code: "V1",
+        group: "agent",
+        text: "Check",
+        reason: "Test verify item",
+      });
+      await env.post(`/api/briefs/${ready.id}/approve`, env.humanHeaders, {});
+      const run = (await env.post("/api/runs", env.humanHeaders, { briefId: ready.id, cwd: "/tmp" })).run;
+      const token = env.humanHeaders.authorization.replace(/^Bearer /, "");
+      const cliEnv = { RUNEMARK_URL: env.url, RUNEMARK_TOKEN: token };
+
+      const briefPointer = await runCli(["pointer", "--brief", draft.id], cliEnv);
+      expect(briefPointer.exit).toBe(0);
+      expect(briefPointer.stdout).toContain("Phase: briefing.");
+      expect(briefPointer.stdout).toContain(`briefId: ${draft.id}`);
+
+      const projectPointer = await runCli(["pointer", "--project", projectId], cliEnv);
+      expect(projectPointer.exit).toBe(0);
+      expect(projectPointer.stdout).toContain(`projectId: ${projectId}`);
+
+      const runPointer = await runCli(["pointer", "--run", run.id], cliEnv);
+      expect(runPointer.exit).toBe(0);
+      expect(runPointer.stdout).toContain("Phase: executing.");
+      expect(runPointer.stdout).toContain(`runId: ${run.id}`);
+
+      const context = await runCli(["context", "--run", run.id], cliEnv);
+      expect(context.exit).toBe(0);
+      expect(context.stdout).toContain("Runemark hard rules:");
+      expect(context.stdout).toContain("Never approve a brief");
+      expect(context.stdout).toContain("Runemark protocol (protocols/executing.md):");
+      expect(context.stdout).toContain("Phase: executing.");
+
+      const briefingContext = await runCli(["context", "--brief", draft.id], cliEnv);
+      expect(briefingContext.exit).toBe(0);
+      expect(briefingContext.stdout).toContain("Runemark protocol (protocols/briefing.md):");
+      expect(briefingContext.stdout).toContain("Phase: briefing.");
+
+      const jsonContext = await runCli(["context", "--run", run.id, "--json"], cliEnv);
+      expect(jsonContext.exit).toBe(0);
+      const parsedContext = JSON.parse(jsonContext.stdout) as {
+        phase: string;
+        parts: { label: string; source?: string; chars: number; tokens_est: number }[];
+        injected_tokens: number;
+      };
+      expect(parsedContext.phase).toBe("executing");
+      expect(parsedContext.parts.map((part) => part.label)).toEqual(["hard_rules", "protocol", "pointer"]);
+      expect(parsedContext.parts[1]?.source).toBe("protocols/executing.md");
+      expect(parsedContext.parts[0]?.tokens_est).toBe(Math.ceil(parsedContext.parts[0]!.chars / 4));
+      expect(parsedContext.injected_tokens).toBe(
+        parsedContext.parts.reduce((sum, part) => sum + part.tokens_est, 0),
+      );
+
+      const conflict = await runCli(["pointer", "--run", run.id, "--brief", draft.id], cliEnv);
+      expect(conflict.exit).toBe(1);
+      expect(conflict.stderr).toContain("Use only one of --run, --brief or --project.");
+    });
   });
 });

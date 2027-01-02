@@ -31,6 +31,10 @@ function expectStateError(fn: () => unknown): StateError {
   throw new Error("expected StateError");
 }
 
+function briefScope(projectId: string, briefId: string) {
+  return { projectId, briefId, runId: null, phase: "briefing" as const, source: "env" as const };
+}
+
 describe("comment sessions", () => {
   it("AC-2 creates sessions and flat comments, allows human close/reopen only, and records timeline events", () => {
     const { db, brief, project } = setup();
@@ -283,7 +287,7 @@ describe("comment sessions", () => {
     expect(legacy.quote).toBe("here");
     expect(legacy.quoteSource).toBeNull();
 
-    const listed = callTool(db, agent, "brief_comment_list", { briefId: brief.id, status: "all" }) as {
+    const listed = callTool(db, agent, "brief_comment_list", { briefId: brief.id, status: "all" }, briefScope(brief.projectId, brief.id)) as {
       id: string;
       comments: { id: string; quoteSource: unknown }[];
     }[];
@@ -305,6 +309,7 @@ describe("comment sessions", () => {
       agent,
       "brief_comment_create",
       { briefId: brief.id, field: "task", title: "Agent topic", body: "Agent question" },
+      briefScope(brief.projectId, brief.id),
     ) as { session: { id: string; comments: { id: string; origin: string }[]; events: { type: string }[] }; comment: { id: string } };
     expect(created.session.comments[0].origin).toBe("agent");
     expect(created.session.events[0].type).toBe("created");
@@ -312,10 +317,10 @@ describe("comment sessions", () => {
     const added = callTool(db, agent, "brief_comment_add", {
       sessionId: created.session.id,
       body: "Agent follow up",
-    }) as { id: string; origin: string };
+    }, briefScope(brief.projectId, brief.id)) as { id: string; origin: string };
     expect(added.origin).toBe("agent");
 
-    const listed = callTool(db, agent, "brief_comment_list", { briefId: brief.id, status: "all" }) as {
+    const listed = callTool(db, agent, "brief_comment_list", { briefId: brief.id, status: "all" }, briefScope(brief.projectId, brief.id)) as {
       id: string;
       comments: { id: string }[];
       events: { type: string }[];
@@ -328,8 +333,9 @@ describe("comment sessions", () => {
 
   it("AC-7 filters sessions by unread, read and all", () => {
     const { db, brief } = setup();
+    const binding = briefScope(brief.projectId, brief.id);
     const list = (args: Record<string, unknown> = {}) =>
-      callTool(db, agent, "brief_comment_list", { briefId: brief.id, ...args }) as {
+      callTool(db, agent, "brief_comment_list", { briefId: brief.id, ...args }, binding) as {
         id: string;
         status: string;
         comments: { id: string; origin: string }[];
@@ -345,7 +351,7 @@ describe("comment sessions", () => {
     expect(list({ status: "read" })).toEqual([]);
     expect(list({ status: "all" }).length).toBe(1);
 
-    callTool(db, agent, "brief_comment_add", { sessionId: humanSession.id, body: "Agent answer" });
+    callTool(db, agent, "brief_comment_add", { sessionId: humanSession.id, body: "Agent answer" }, binding);
     expect(list()).toEqual([]);
     expect(list({ status: "read" }).map((session) => session.id)).toEqual([humanSession.id]);
 
@@ -353,7 +359,7 @@ describe("comment sessions", () => {
     expect(list().map((session) => session.id)).toEqual([humanSession.id]);
     expect(list({ status: "read" })).toEqual([]);
 
-    callTool(db, agent, "brief_comment_add", { sessionId: humanSession.id, body: "Agent second answer" });
+    callTool(db, agent, "brief_comment_add", { sessionId: humanSession.id, body: "Agent second answer" }, binding);
     expect(list()).toEqual([]);
 
     const second = createCommentSession(
@@ -375,7 +381,7 @@ describe("comment sessions", () => {
       field: "context",
       title: "Agent topic",
       body: "Agent question",
-    }) as { session: { id: string } };
+    }, binding) as { session: { id: string } };
     expect(list()).toEqual([]);
     expect(list({ status: "read" }).map((session) => session.id)).toContain(agentSession.session.id);
     expect(list({ status: "all" }).length).toBe(3);

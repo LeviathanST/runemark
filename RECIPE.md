@@ -19,7 +19,7 @@ Khi chạy được, ngày làm việc đổi ở đúng một chỗ: bạn khô
 | Panel | Hàng đợi, chi tiết brief, chi tiết run | Human sửa brief và verify có reason, xem [panel.md](docs/features/panel.md) |
 | MCP bridge | 14 tool cho agent | Agent không giữ token |
 | Plugin OpenCode | Bind session vào run và chèn Runemark context block | Chạy trong OpenCode |
-| OpenCode host | `runemark open` mở session kèm mã run | `src/open.ts`, không có adapter khác |
+| OpenCode host | `runemark open` mở lại session cũ hoặc mở session mới kèm mã run | `src/open.ts`, không có adapter khác |
 | Skill `work` | Router theo phase cho agent | Xem [docs/skills.md](docs/skills.md) |
 
 Stack: Bun/TypeScript toàn bộ. Type và schema MCP viết thủ công trong `src/types.ts` và `src/mcp/tools.ts`; store khai báo cột SQLite trực tiếp. Lý do và lựa chọn bị loại ở [docs/decisions.md](docs/decisions.md), D40 và D46.
@@ -29,7 +29,7 @@ Stack: Bun/TypeScript toàn bộ. Type và schema MCP viết thủ công trong `
 1. **Seed.** Bạn đặt tên session một dòng, ví dụ `review-pr-12`, hoặc mở brief từ panel.
 2. **Briefing.** Agent đọc repo, issue, PR và lessons liên quan, viết brief draft và hỏi tối đa ba câu kèm mặc định. Chưa sửa code.
 3. **Gate.** Bạn duyệt trên panel. Server chụp snapshot brief lúc duyệt vào run.
-4. **Run.** Bạn chạy `runemark open --brief <slug|id>` sau khi duyệt gate. Lệnh spawn `opencode` kèm `RUNEMARK_RUN_ID`; plugin OpenCode gắn session khi root session nhận prompt đầu tiên và chèn Runemark context block trước mỗi model call.
+4. **Run.** Bạn chạy `runemark open --brief <slug|id>` sau khi duyệt gate. Lệnh mở lại session OpenCode cũ của brief nếu có, hoặc tạo session mới, kèm `RUNEMARK_RUN_ID`; plugin OpenCode gắn session khi root session nhận prompt đầu tiên và chèn Runemark context block trước mỗi model call.
 5. **Làm việc.** Agent sửa code, chạy bằng chứng cho mục verify nhóm agent, ghi journal tại decision point.
 6. **Wrap.** Server kiểm tra mọi mục verify có trạng thái cuối và reason hợp lệ. Thiếu thì trả lỗi, agent thông báo cho bạn hội ý thay vì tự điền. Mục nhóm human do bạn chốt trên panel.
 
@@ -58,5 +58,6 @@ Mục lục ở [docs/index.md](docs/index.md).
 - Bố cục và chuẩn thiết kế panel: [DESIGN.md](DESIGN.md)
 - Quyết định đã chốt: [docs/decisions.md](docs/decisions.md)
 - Kiến trúc và user story: [docs/architecture.md](docs/architecture.md)
+- Vòng đời brief và injected context: [docs/brief-lifecycle.md](docs/brief-lifecycle.md)
 - Skill và tool: [docs/skills.md](docs/skills.md)
 - Câu hỏi chưa quyết: [docs/open-questions.md](docs/open-questions.md)

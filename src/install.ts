@@ -11,7 +11,8 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { databasePath, openRuntime } from "./runtime.ts";
+import { adapterEventsPath, databasePath, openRuntime } from "./runtime.ts";
+import { buildInjectedContext, defaultSkillDir } from "./injected-context.ts";
 import {
   agentTokenPath,
   ensureAgentToken,
@@ -242,7 +243,7 @@ export function setupRunemark(options: SetupOptions = {}): SetupResult {
   return { ok: actions.every((action) => action.status !== "failed"), dryRun, actions };
 }
 
-export async function doctorRunemark(options: { configDir?: string; serviceDir?: string } = {}): Promise<DoctorResult> {
+export async function doctorRunemark(options: { configDir?: string; serviceDir?: string; host?: string } = {}): Promise<DoctorResult> {
   const configDir = options.configDir ?? defaultConfigDir();
   const serviceDir = options.serviceDir ?? defaultServiceDir();
   const checks: DoctorCheck[] = [];
@@ -270,6 +271,17 @@ export async function doctorRunemark(options: { configDir?: string; serviceDir?:
   }
   const humanRole = db && humanToken ? findMachineByToken(db, humanToken)?.role ?? null : null;
   const agentRole = db && agentToken ? findMachineByToken(db, agentToken)?.role ?? null : null;
+  let sampleProjectId: string | null = null;
+  if (db) {
+    try {
+      const row = db
+        .query("SELECT id FROM projects ORDER BY updated_at DESC LIMIT 1")
+        .get() as { id?: string } | null;
+      sampleProjectId = row?.id ?? null;
+    } catch {
+      sampleProjectId = null;
+    }
+  }
   if (db) db.close();
 
   checks.push({
@@ -294,31 +306,131 @@ export async function doctorRunemark(options: { configDir?: string; serviceDir?:
   }
   checks.push({ name: "server", ok: serverOk, detail: `${base}/api/health` });
 
-  const skill = join(configDir, "skills/work");
-  checks.push({ name: "skill", ok: existsSync(skill), detail: skill });
-  const plugin = join(configDir, "plugins/runemark.ts");
-  checks.push({ name: "plugin", ok: existsSync(plugin), detail: plugin });
+  let contextOk = false;
+  let contextDetail = "";
+  try {
+    const executing = buildInjectedContext({
+      phase: "executing",
+      pointer: "Runemark context block.\nPhase: executing.",
+    });
+    const briefing = buildInjectedContext({
+      phase: "briefing",
+      pointer: "Runemark context block.\nPhase: briefing.",
+    });
+    contextOk =
+      executing.text.includes("Runemark hard rules:") &&
+      executing.text.includes("protocols/executing.md") &&
+      briefing.text.includes("protocols/briefing.md") &&
+      executing.text.includes("Runemark context block.");
+    contextDetail = contextOk
+      ? `hard rules + briefing/executing protocols from ${defaultSkillDir()}`
+      : "injected context missing hard rules or protocols";
+  } catch (error) {
+    contextDetail = error instanceof Error ? error.message : String(error);
+  }
+  checks.push({ name: "context-build", ok: contextOk, detail: contextDetail });
 
-  const agentsPath = join(configDir, "AGENTS.md");
-  const agents = existsSync(agentsPath) ? readFileSync(agentsPath, "utf8") : "";
-  checks.push({
-    name: "agents-trigger",
-    ok: agents.includes("Runemark context block"),
-    detail: agentsPath,
-  });
-
-  const configFiles = ["opencode.jsonc", "opencode.json"]
-    .map((name) => join(configDir, name))
-    .filter((path) => existsSync(path));
-  const configs = configFiles.map((path) => readFileSync(path, "utf8")).join("\n");
-  checks.push({
-    name: "opencode-mcp",
-    ok: configs.includes('"runemark"'),
-    detail: configFiles.join(", ") || join(configDir, "opencode.jsonc"),
-  });
+  let pointerOk = false;
+  let pointerDetail = "";
+  if (!sampleProjectId) {
+    pointerOk = true;
+    pointerDetail = "no projects yet; pointer route skipped";
+  } else if (!serverOk) {
+    pointerDetail = `${base} unreachable`;
+  } else if (!agentToken) {
+    pointerDetail = "agent token missing";
+  } else {
+    try {
+      const response = await fetch(`${base}/api/projects/${encodeURIComponent(sampleProjectId)}/pointer`, {
+        headers: { authorization: `Bearer ${agentToken}` },
+        signal: AbortSignal.timeout(1500),
+      });
+      const body = (await response.json()) as { ok?: boolean; phase?: string; pointer?: string; message?: string };
+      pointerOk =
+        response.ok &&
+        body.ok === true &&
+        typeof body.pointer === "string" &&
+        body.pointer.includes("Runemark context block.");
+      pointerDetail = pointerOk
+        ? `project ${sampleProjectId} phase=${body.phase ?? "unknown"}`
+        : `project ${sampleProjectId}: ${body.message ?? `HTTP ${response.status}`}`;
+    } catch (error) {
+      pointerDetail = `project ${sampleProjectId}: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  checks.push({ name: "pointer-api", ok: pointerOk, detail: pointerDetail });
 
   const unitPath = join(serviceDir, "runemark.service");
   checks.push({ name: "service-file", ok: existsSync(unitPath), detail: unitPath });
+
+  const pluginLog = adapterEventsPath();
+  let runtimeOk = true;
+  let runtimeDetail = "";
+  if (!existsSync(pluginLog)) {
+    runtimeDetail = `no adapter events yet; run a host session to test attach/context (${pluginLog})`;
+  } else {
+    try {
+      const lines = readFileSync(pluginLog, "utf8")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      let last: { event?: string; at?: string; sessionId?: string; error?: string } | null = null;
+      for (let index = lines.length - 1; index >= 0 && !last; index -= 1) {
+        try {
+          const parsed = JSON.parse(lines[index]) as { event?: unknown };
+          if (parsed && typeof parsed === "object" && typeof parsed.event === "string") {
+            last = parsed as { event?: string; at?: string; sessionId?: string; error?: string };
+          }
+        } catch {
+          // Skip malformed or truncated lines.
+        }
+      }
+      if (!last) {
+        runtimeOk = false;
+        runtimeDetail = `${pluginLog}: no valid plugin event`;
+      } else if (String(last.event).endsWith("_error")) {
+        runtimeOk = false;
+        runtimeDetail = `${last.event} at ${last.at ?? "unknown time"}: ${String(last.error ?? "unknown error").slice(0, 220)}`;
+      } else {
+        runtimeDetail = `last ${last.event} at ${last.at ?? "unknown time"} (session ${String(last.sessionId ?? "?").slice(0, 12)})`;
+      }
+    } catch (error) {
+      runtimeOk = false;
+      runtimeDetail = `${pluginLog}: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  checks.push({ name: "adapter-runtime", ok: runtimeOk, detail: runtimeDetail });
+
+  if (options.host === "opencode") {
+    const skill = join(configDir, "skills/work");
+    checks.push({ name: "opencode-skill", ok: existsSync(skill), detail: skill });
+    const plugin = join(configDir, "plugins/runemark.ts");
+    checks.push({ name: "opencode-plugin", ok: existsSync(plugin), detail: plugin });
+
+    const agentsPath = join(configDir, "AGENTS.md");
+    const agents = existsSync(agentsPath) ? readFileSync(agentsPath, "utf8") : "";
+    checks.push({
+      name: "opencode-agents-trigger",
+      ok: agents.includes("Runemark context block"),
+      detail: agentsPath,
+    });
+
+    const configFiles = ["opencode.jsonc", "opencode.json"]
+      .map((name) => join(configDir, name))
+      .filter((path) => existsSync(path));
+    const configs = configFiles.map((path) => readFileSync(path, "utf8")).join("\n");
+    checks.push({
+      name: "opencode-mcp",
+      ok: configs.includes('"runemark"'),
+      detail: configFiles.join(", ") || join(configDir, "opencode.jsonc"),
+    });
+  } else if (options.host) {
+    checks.push({
+      name: `host-${options.host}`,
+      ok: false,
+      detail: `unknown host adapter "${options.host}"`,
+    });
+  }
 
   const ok = checks.every((check) => check.ok);
   return { ok, checks };

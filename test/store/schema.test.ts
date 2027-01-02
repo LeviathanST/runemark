@@ -19,6 +19,7 @@ describe("store schema", () => {
       "briefs",
       "runs",
       "run_sessions",
+      "agent_sessions",
       "journal",
       "journal_anchors",
       "verify_items",
@@ -43,10 +44,22 @@ describe("store schema", () => {
     expect(anchorColumns.map((column) => column.name)).toEqual(
       expect.arrayContaining(["excerpt", "excerpt_line"]),
     );
-    const sessionColumns = db
+    const briefColumns = db.query("PRAGMA table_info(briefs)").all() as { name: string }[];
+    expect(briefColumns.map((column) => column.name)).toContain("submitted_at");
+    const agentColumns = db.query("PRAGMA table_info(agent_sessions)").all() as { name: string }[];
+    expect(agentColumns.map((column) => column.name)).toEqual([
+      "session_key",
+      "session_id",
+      "host_ref",
+      "project_id",
+      "brief_id",
+      "attached_at",
+      "last_seen_at",
+    ]);
+    const commentSessionColumns = db
       .query("PRAGMA table_info(comment_sessions)")
       .all() as { name: string }[];
-    expect(sessionColumns.map((column) => column.name)).toEqual(
+    expect(commentSessionColumns.map((column) => column.name)).toEqual(
       expect.arrayContaining(["field", "verify_item_id", "title", "status", "created_at", "updated_at"]),
     );
     const commentColumns = db

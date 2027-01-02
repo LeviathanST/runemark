@@ -16,6 +16,8 @@ export type Project = {
 
 export type BriefStatus = "draft" | "ready" | "dropped" | "done";
 
+export type BriefReviewState = "new" | "submitted" | "changed";
+
 export type Brief = {
   id: string;
   projectId: string;
@@ -29,6 +31,17 @@ export type Brief = {
   createdAt: string;
   updatedAt: string;
   readyAt: string | null;
+  submittedAt: string | null;
+};
+
+export type AgentSession = {
+  sessionKey: string;
+  sessionId: string | null;
+  hostRef: string;
+  projectId: string;
+  briefId: string | null;
+  attachedAt: string;
+  lastSeenAt: string;
 };
 
 export type RunOutcome = "wrapped" | "abandoned" | "stalled";

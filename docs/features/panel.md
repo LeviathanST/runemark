@@ -17,7 +17,7 @@ related-docs:
 
 ## Mục tiêu
 
-Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem brief, run, journal và sửa dữ liệu cần thiết. Tài liệu này là bản đồ của panel: màn, tab, thông tin hiển thị, thao tác và luật ghi journal. Thao tác panel mới viết tiếp vào đây, không tách file khác.
+Panel là giao diện web local tại `http://127.0.0.1:7878/` để human xem brief, run, journal và sửa dữ liệu cần thiết. Panel là bề mặt monitor và dashboard của runemark; TUI trên CLI chỉ xử lý các việc liên quan terminal như `runemark open`, `setup`, `doctor` và không thay thế panel. Tài liệu này là bản đồ của panel: màn, tab, thông tin hiển thị, thao tác và luật ghi journal. Thao tác panel mới viết tiếp vào đây, không tách file khác.
 
 ## Phạm vi
 

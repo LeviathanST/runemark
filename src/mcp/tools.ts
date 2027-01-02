@@ -5,11 +5,14 @@ import {
   addCommentSessionComment,
   createCommentSession,
   listCommentSessions,
+  submitBrief,
   transitionVerify,
   updateBrief,
   wrapRun,
 } from "../state/machine.ts";
 import { StateError } from "../state/errors.ts";
+import { assertToolBinding } from "./binding.ts";
+import { BINDING_MISSING_MESSAGE, type BindingScope } from "./scope.ts";
 import {
   createBrief,
   createVerifyItem,
@@ -238,10 +241,15 @@ export function callTool(
   actor: Actor,
   name: string,
   args: Record<string, unknown>,
+  binding: BindingScope | null = null,
 ): unknown {
+  if (!binding) {
+    throw new StateError("binding_missing", "needs_user", BINDING_MISSING_MESSAGE);
+  }
+  assertToolBinding(db, binding, name, args);
   switch (name) {
     case "brief_list":
-      return listBriefs(db, args.projectId as string | undefined);
+      return listBriefs(db, args.projectId === undefined ? binding.projectId : String(args.projectId));
     case "brief_get": {
       const brief = getBrief(db, String(args.briefId));
       if (!brief) return { ok: false, message: "brief not found" };
@@ -277,11 +285,7 @@ export function callTool(
         args.reason as string | undefined,
       );
     case "brief_submit": {
-      const brief = getBrief(db, String(args.briefId));
-      if (!brief) throw new StateError("brief_not_found", "needs_user", "brief not found");
-      if (brief.status !== "draft") {
-        throw new StateError("brief_not_draft", "needs_user", "Only a draft brief can be submitted");
-      }
+      submitBrief(db, String(args.briefId), actor);
       return { status: "needs_user", message: "Ask the human to approve the brief in the CLI or panel." };
     }
     case "brief_comment_list": {

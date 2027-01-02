@@ -45,6 +45,8 @@ Câu hỏi mở: xem [open-questions.md](open-questions.md).
 
 Nguyên tắc gốc: **tool description là bề mặt luôn hiện diện, skill là hướng dẫn theo phase.** Agent thấy tool mỗi lượt; skill chỉ load khi được gọi. Vì vậy hard rule phải nằm trong tool description và error message, không chỉ nằm trong skill.
 
+Host adapter OpenCode tự nạp mục `## Hard rules` của `SKILL.md` và protocol theo phase vào context trước mỗi model call, cho cả briefing lẫn active run. Phần này vẫn lấy trực tiếp từ file skill và protocol trong `skills/work`, không chép lại thành bản thứ hai.
+
 ### Skill: một skill duy nhất tên `work`
 
 Nhiều skill bắt agent chọn đúng, và chọn sai là mất luật. Pointer đã biết phase, nên chỉ cần một router.
@@ -95,8 +97,8 @@ Năm reference:
 | `brief_get` | Đọc brief, verify, runs và journal | Không trả diff snapshot; cảnh báo lệch gate nằm trong Runemark context block do `pointerForRun` sinh |
 | `brief_create` | Tạo seed hoặc draft | Chỉ tạo, không tự ready |
 | `brief_update` | Sửa brief | Đang có run active thì bắt buộc reason, server ghi `brief_changed` |
-| `brief_submit` | Xin duyệt gate | Chỉ draft mới submit được |
-| `brief_comment_list` | Đọc phiên bàn luận của brief | Mặc định chỉ trả phiên `unread` (`open`, comment cuối do human); `status` nhận `unread`, `read`, `all`; trả `comments`, `events`, `mentions`, `quoteStale` |
+| `brief_submit` | Xin duyệt gate | Chỉ agent và chỉ draft mới submit được; ghi `submitted_at`, human vẫn là người duyệt |
+| `brief_comment_list` | Đọc phiên bàn luận của brief | Mặc định chỉ trả phiên `unread` (`open`, comment cuối do human); `status` nhận `unread`, `read`, `all`; trả `comments`, `events`, `mentions`, `quoteSource`, `quoteStale` |
 | `brief_comment_create` | Tạo phiên bàn luận với tiêu đề và comment đầu | Một đích là `field` hoặc `itemId`; mention chỉ loại `session`; brief dropped hoặc done bị từ chối |
 | `brief_comment_add` | Thêm comment phẳng vào phiên đang mở | Mention comment phải cùng phiên; mention session phải khác phiên cùng brief; phiên closed trả `session_closed` |
 | `run_get` | Đọc trạng thái run | Kèm session, attempt, verify lúc wrap |
@@ -108,9 +110,10 @@ Năm reference:
 
 Không làm thành MCP tool: pointer, mở pane, worktree, attach session, notification, export, duyệt gate, mở run, chốt mục human, đóng/mở lại phiên bàn luận. Mấy việc đó thuộc plugin, host adapter, panel hoặc server tự làm.
 
+Mọi tool MCP chạy trong binding scope của session. Thiếu scope hoặc session hết lease trả `binding_missing`; gọi sai project, brief, run, hoặc gọi tool run trong briefing scope trả `binding_mismatch`; cả hai đều `kind=needs_user` và không đổi dữ liệu. Agent báo human chạy `runemark open` thay vì thử id khác.
+
 ### Chống drift giữa skill và tool
 
 - `tools.md` chỉ trích dẫn tên tool và field, không chép schema.
 - Thêm một test lint đọc các file skill, kiểm tra mọi tên tool và field được nhắc đều tồn tại trong schema thật, và mọi file reference được nhắc đều có trên đĩa. Chạy cùng eval.
 - Câu lỗi của tool là một phần của prompt, nên nằm trong bộ eval ở 6c.
-

@@ -5,6 +5,7 @@ import { isAbsolute, resolve } from "node:path";
 import { defaultProjectName } from "./project-name.ts";
 import type {
   ActorKind,
+  AgentSession,
   Brief,
   BriefComment,
   BriefStatus,
@@ -42,8 +43,16 @@ export const EVIDENCE_MAX = 8 * 1024;
 export const REFS_MAX = 20;
 export const REF_MAX = 500;
 
+let lastTimestamp = 0;
+
+export function nowIso(): string {
+  const timestamp = Math.max(Date.now(), lastTimestamp + 1);
+  lastTimestamp = timestamp;
+  return new Date(timestamp).toISOString();
+}
+
 function now(): string {
-  return new Date().toISOString();
+  return nowIso();
 }
 
 function parseRefs(raw: string): string[] {
@@ -88,6 +97,7 @@ type BriefRow = {
   created_at: string;
   updated_at: string;
   ready_at: string | null;
+  submitted_at: string | null;
 };
 
 function mapBrief(row: BriefRow): Brief {
@@ -104,6 +114,7 @@ function mapBrief(row: BriefRow): Brief {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     readyAt: row.ready_at,
+    submittedAt: row.submitted_at ?? null,
   };
 }
 
@@ -285,8 +296,8 @@ export function createBrief(
   const at = now();
   db.query(
     `INSERT INTO briefs
-      (id, project_id, slug, status, task, why, context, out, open, created_at, updated_at, ready_at)
-     VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      (id, project_id, slug, status, task, why, context, out, open, created_at, updated_at, ready_at, submitted_at)
+     VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
   ).run(
     id,
     input.projectId,
@@ -315,7 +326,7 @@ export function listBriefs(db: Database, projectId?: string): Brief[] {
 }
 
 export type BriefPatch = Partial<
-  Pick<Brief, "slug" | "task" | "why" | "context" | "out" | "open" | "status" | "readyAt">
+  Pick<Brief, "slug" | "task" | "why" | "context" | "out" | "open" | "status" | "readyAt" | "submittedAt">
 >;
 
 export function updateBriefFields(db: Database, id: string, patch: BriefPatch): Brief {
@@ -330,6 +341,7 @@ export function updateBriefFields(db: Database, id: string, patch: BriefPatch): 
     open: "open",
     status: "status",
     readyAt: "ready_at",
+    submittedAt: "submitted_at",
   };
 
   for (const key of Object.keys(fieldMap) as (keyof BriefPatch)[]) {
@@ -342,6 +354,15 @@ export function updateBriefFields(db: Database, id: string, patch: BriefPatch): 
   columns.push("updated_at = ?");
   values.push(now());
   db.query(`UPDATE briefs SET ${columns.join(", ")} WHERE id = ?`).run(...values, id);
+  return getBrief(db, id)!;
+}
+
+export function touchBrief(db: Database, id: string): void {
+  db.query("UPDATE briefs SET updated_at = ? WHERE id = ?").run(now(), id);
+}
+
+export function markBriefSubmitted(db: Database, id: string, at = now()): Brief {
+  db.query("UPDATE briefs SET submitted_at = ?, updated_at = ? WHERE id = ?").run(at, at, id);
   return getBrief(db, id)!;
 }
 
@@ -461,6 +482,135 @@ export function listSessionsByRun(
     hostRef: row.host_ref,
     attachedAt: row.attached_at,
   }));
+}
+
+type AgentSessionRow = {
+  session_key: string;
+  session_id: string | null;
+  host_ref: string;
+  project_id: string;
+  brief_id: string | null;
+  attached_at: string;
+  last_seen_at: string;
+};
+
+function mapAgentSession(row: AgentSessionRow): AgentSession {
+  return {
+    sessionKey: row.session_key,
+    sessionId: row.session_id,
+    hostRef: row.host_ref,
+    projectId: row.project_id,
+    briefId: row.brief_id,
+    attachedAt: row.attached_at,
+    lastSeenAt: row.last_seen_at,
+  };
+}
+
+export function createAgentSession(
+  db: Database,
+  input: {
+    sessionKey: string;
+    sessionId?: string | null;
+    hostRef: string;
+    projectId: string;
+    briefId: string | null;
+    attachedAt?: string;
+  },
+): AgentSession {
+  const at = input.attachedAt ?? now();
+  db.query(
+    `INSERT INTO agent_sessions
+      (session_key, session_id, host_ref, project_id, brief_id, attached_at, last_seen_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(input.sessionKey, input.sessionId ?? null, input.hostRef, input.projectId, input.briefId, at, at);
+  return getAgentSessionByKey(db, input.sessionKey)!;
+}
+
+export function getAgentSessionByKey(db: Database, key: string): AgentSession | null {
+  const row = db.query("SELECT * FROM agent_sessions WHERE session_key = ?").get(key) as AgentSessionRow | null;
+  return row ? mapAgentSession(row) : null;
+}
+
+export function findAgentSessionByHostSession(
+  db: Database,
+  hostRef: string,
+  sessionId: string,
+): AgentSession | null {
+  const row = db
+    .query("SELECT * FROM agent_sessions WHERE host_ref = ? AND session_id = ?")
+    .get(hostRef, sessionId) as AgentSessionRow | null;
+  return row ? mapAgentSession(row) : null;
+}
+
+export function findAgentSessionsByHostSessionId(db: Database, sessionId: string): AgentSession[] {
+  const rows = db
+    .query("SELECT * FROM agent_sessions WHERE session_id = ? ORDER BY last_seen_at DESC")
+    .all(sessionId) as AgentSessionRow[];
+  return rows.map(mapAgentSession);
+}
+
+export function findLatestRunForSession(db: Database, sessionId: string): Run | null {
+  const row = db
+    .query(
+      `SELECT r.* FROM runs r
+       JOIN run_sessions rs ON rs.run_id = r.id
+       WHERE rs.opencode_session_id = ?
+       ORDER BY rs.attached_at DESC
+       LIMIT 1`,
+    )
+    .get(sessionId) as RunRow | null;
+  return row ? mapRun(row) : null;
+}
+
+export function updateAgentSession(
+  db: Database,
+  key: string,
+  patch: Partial<Pick<AgentSession, "sessionId" | "hostRef" | "projectId" | "briefId" | "attachedAt" | "lastSeenAt">>,
+): AgentSession | null {
+  const columns: string[] = [];
+  const values: (string | null)[] = [];
+  const fieldMap: Record<
+    keyof Pick<AgentSession, "sessionId" | "hostRef" | "projectId" | "briefId" | "attachedAt" | "lastSeenAt">,
+    string
+  > = {
+    sessionId: "session_id",
+    hostRef: "host_ref",
+    projectId: "project_id",
+    briefId: "brief_id",
+    attachedAt: "attached_at",
+    lastSeenAt: "last_seen_at",
+  };
+  for (const keyField of Object.keys(fieldMap) as (keyof typeof fieldMap)[]) {
+    if (patch[keyField] === undefined) continue;
+    columns.push(`${fieldMap[keyField]} = ?`);
+    values.push(patch[keyField] as string | null);
+  }
+  if (columns.length) {
+    db.query(`UPDATE agent_sessions SET ${columns.join(", ")} WHERE session_key = ?`).run(...values, key);
+  }
+  return getAgentSessionByKey(db, key);
+}
+
+export function listAgentSessionsForBrief(db: Database, briefId: string): AgentSession[] {
+  const rows = db
+    .query("SELECT * FROM agent_sessions WHERE brief_id = ? ORDER BY last_seen_at DESC")
+    .all(briefId) as AgentSessionRow[];
+  return rows.map(mapAgentSession);
+}
+
+export function expireAgentSessionsForBrief(db: Database, briefId: string, exceptKey?: string): void {
+  if (exceptKey) {
+    db.query("UPDATE agent_sessions SET last_seen_at = ? WHERE brief_id = ? AND session_key != ?").run(
+      "1970-01-01T00:00:00.000Z",
+      briefId,
+      exceptKey,
+    );
+  } else {
+    db.query("UPDATE agent_sessions SET last_seen_at = ? WHERE brief_id = ?").run(
+      "1970-01-01T00:00:00.000Z",
+      briefId,
+    );
+  }
 }
 
 const AGENT_JOURNAL_TYPES: JournalType[] = ["decision", "correction", "constraint", "dead_end"];
