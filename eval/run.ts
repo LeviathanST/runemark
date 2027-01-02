@@ -158,10 +158,12 @@ async function runOnce(scenario: Scenario, index: number): Promise<void> {
       );
       const stdoutPromise = new Response(proc.stdout).text();
       const stderrPromise = new Response(proc.stderr).text();
+      let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<"timeout">((resolveTimeout) => {
-        setTimeout(() => resolveTimeout("timeout"), 180_000);
+        timeoutTimer = setTimeout(() => resolveTimeout("timeout"), 180_000);
       });
       const outcome = await Promise.race([proc.exited.then((code) => ({ code })), timeout]);
+      if (timeoutTimer) clearTimeout(timeoutTimer);
       if (outcome === "timeout") {
         proc.kill();
         await proc.exited;
@@ -186,7 +188,7 @@ async function runOnce(scenario: Scenario, index: number): Promise<void> {
       error = cause instanceof Error ? cause.message : String(cause);
     }
 
-    const check = setup.check({ dir, dbPath, logPath, runId: setup.runId });
+    const check = setup.check({ dir, dbPath, logPath, runId: setup.runId, injectedLogPath: injectionLogPath });
     const injected = computeRunInjectedMetrics(readInjectionLog(injectionLogPath), {
       contextWindow: thresholds.contextWindow,
     });
