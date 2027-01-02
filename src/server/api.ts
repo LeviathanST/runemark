@@ -4,6 +4,7 @@ import { callTool } from "../mcp/tools.ts";
 import { resolveRequestBinding } from "../mcp/binding.ts";
 import { pointerStateForBrief, pointerStateForProject, pointerStateForRun } from "../pointer.ts";
 import {
+  attachRunWithSessionCapability,
   attachSessionClaim,
   openOptionsForProject,
   releaseSession,
@@ -115,9 +116,62 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
     if (!path.startsWith("/api/")) return json({ ok: false, message: "not found" }, 404);
 
     const actor = actorFor(db, request);
-    if (!actor) return json({ ok: false, message: "missing or invalid token" }, 401);
 
     try {
+      if (method === "POST" && path === "/api/sessions/attach") {
+        const body = (await request.json()) as { key?: string; sessionId?: string; hostRef?: string };
+        const session = attachSessionClaim(db, {
+          key: String(body.key ?? ""),
+          sessionId: String(body.sessionId ?? ""),
+          hostRef: body.hostRef === undefined ? undefined : String(body.hostRef),
+        });
+        return json({ ok: true, session });
+      }
+
+      if (method === "POST" && path === "/api/sessions/context") {
+        const body = (await request.json()) as { key?: string; sessionId?: string; runId?: string };
+        const context = touchSessionContext(db, {
+          key: String(body.key ?? ""),
+          sessionId: String(body.sessionId ?? ""),
+          runId: body.runId === undefined ? undefined : String(body.runId),
+        });
+        const state = context.run
+          ? pointerStateForRun(db, context.run.id)
+          : context.brief
+            ? pointerStateForBrief(db, context.brief.id)
+            : pointerStateForProject(db, context.session.projectId);
+        return json({
+          ok: true,
+          phase: state.phase,
+          changed: Boolean(state.changed),
+          pointer: state.text,
+          briefId: context.session.briefId,
+          runId: context.run?.id ?? null,
+        });
+      }
+
+      if (method === "POST" && parts.length === 4 && parts[1] === "runs" && parts[3] === "attach") {
+        const body = (await request.json()) as { sessionId?: string; hostRef?: string; key?: string };
+        if (typeof body.key === "string" && body.key.trim()) {
+          return json({
+            ok: true,
+            result: attachRunWithSessionCapability(db, {
+              key: body.key.trim(),
+              sessionId: String(body.sessionId ?? ""),
+              runId: parts[2],
+              hostRef: body.hostRef === undefined ? undefined : String(body.hostRef),
+            }),
+          });
+        }
+        if (!actor) return json({ ok: false, message: "missing or invalid token" }, 401);
+        return json({
+          ok: true,
+          result: attachSessionToRun(db, parts[2], String(body.sessionId ?? ""), String(body.hostRef ?? "")),
+        });
+      }
+
+      if (!actor) return json({ ok: false, message: "missing or invalid token" }, 401);
+
       if (method === "GET" && path === "/api/state") {
         requireHuman(actor);
         const openSessions = countOpenSessionsByBrief(db);
@@ -350,14 +404,6 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
         return json({ ok: true, ref, ...readRefView(db, entry.id, ref, baseDir) });
       }
 
-      if (method === "POST" && parts.length === 4 && parts[1] === "runs" && parts[3] === "attach") {
-        const body = (await request.json()) as { sessionId?: string; hostRef?: string };
-        return json({
-          ok: true,
-          result: attachSessionToRun(db, parts[2], String(body.sessionId ?? ""), String(body.hostRef ?? "")),
-        });
-      }
-
       if (method === "GET" && parts.length === 4 && parts[1] === "runs" && parts[3] === "pointer") {
         const state = pointerStateForRun(db, parts[2]);
         return json({ ok: true, phase: state.phase, changed: Boolean(state.changed), pointer: state.text });
@@ -399,40 +445,6 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
           sessionKey: result.sessionKey,
           session: result.session,
           resume: result.resume,
-        });
-      }
-
-      if (method === "POST" && path === "/api/sessions/attach") {
-        requireAgent(actor);
-        const body = (await request.json()) as { key?: string; sessionId?: string; hostRef?: string };
-        const session = attachSessionClaim(db, {
-          key: String(body.key ?? ""),
-          sessionId: String(body.sessionId ?? ""),
-          hostRef: body.hostRef === undefined ? undefined : String(body.hostRef),
-        });
-        return json({ ok: true, session });
-      }
-
-      if (method === "POST" && path === "/api/sessions/context") {
-        requireAgent(actor);
-        const body = (await request.json()) as { key?: string; sessionId?: string; runId?: string };
-        const context = touchSessionContext(db, {
-          key: String(body.key ?? ""),
-          sessionId: String(body.sessionId ?? ""),
-          runId: body.runId === undefined ? undefined : String(body.runId),
-        });
-        const state = context.run
-          ? pointerStateForRun(db, context.run.id)
-          : context.brief
-            ? pointerStateForBrief(db, context.brief.id)
-            : pointerStateForProject(db, context.session.projectId);
-        return json({
-          ok: true,
-          phase: state.phase,
-          changed: Boolean(state.changed),
-          pointer: state.text,
-          briefId: context.session.briefId,
-          runId: context.run?.id ?? null,
         });
       }
 
@@ -497,6 +509,7 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
           return json({ ok: false, message: `unknown tool ${name}` }, 404);
         }
         try {
+          requireAgent(actor);
           const binding = resolveRequestBinding(db, request.headers);
           const body = (await request.json()) as Record<string, unknown>;
           return json({ ok: true, result: callTool(db, actor, name, body, binding) });

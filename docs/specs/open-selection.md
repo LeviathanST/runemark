@@ -73,7 +73,7 @@ Thứ tự ưu tiên:
 4. Brief có session live khác: không có `--takeover` thì trả `brief_busy`. Có `--takeover` thì claim cũ bị expire và tạo session mới (`resume` null) thay vì resume đè lên session đang chạy.
 5. Draft briefing đã có session, brief `ready` chuyển từ briefing sang run, và active run đều resume session gần nhất của brief; run mới ghi `runs.host` bằng host đang dùng.
 6. Bản này chỉ có launcher `opencode`; nếu host cũ không phải `opencode` thì lệnh báo lỗi rõ. Chọn host mới hoặc tạo session mới là option để sau trong roadmap.
-7. Binding file nằm tại `RUNEMARK_BINDING_DIR` (mặc định `~/.local/share/runemark/bindings`), quyền 0600, tên `<encodeURIComponent(sessionId)>.json`; nội dung gồm `url`, `tokenFile` (đường dẫn, không có token), `cli`, `skillDir`, `sessionKey`, `hostRef`, `briefId`, `runId`, `projectId`. Plugin đọc file theo `sessionID`, nên chạy được trong OpenCode server dùng chung; file bị xóa sau khi host thoát.
+7. Binding file nằm tại `RUNEMARK_BINDING_DIR` (mặc định `~/.local/share/runemark/bindings`), quyền 0600, tên `<encodeURIComponent(sessionId)>.json`; nội dung gồm `url`, `cli`, `skillDir`, `sessionKey`, `hostRef`, `briefId`, `runId`, `projectId`, `eventLog`; không chứa token hay đường dẫn token. Plugin đọc file theo `sessionID` và dùng session capability tokenless cho các route session, nên chạy được trong OpenCode server dùng chung; file bị xóa sau khi host thoát.
 
 ### UC-3: `runemark open` không tương tác hoặc có tham số trực tiếp
 

@@ -21,10 +21,10 @@ type OpenResult = {
       RUNEMARK_SKILL_DIR: string | null;
       RUNEMARK_HOST: string | null;
       RUNEMARK_SESSION_KEY: string | null;
+      RUNEMARK_TOKEN: string | null;
     };
     binding: {
       url: string;
-      tokenFile: string;
       cli: string;
       skillDir: string;
       sessionKey: string;
@@ -88,6 +88,7 @@ async function withEnv(fn: (env: Env) => Promise<void>): Promise<void> {
       "    RUNEMARK_SKILL_DIR: process.env.RUNEMARK_SKILL_DIR ?? null,",
       "    RUNEMARK_HOST: process.env.RUNEMARK_HOST ?? null,",
       "    RUNEMARK_SESSION_KEY: process.env.RUNEMARK_SESSION_KEY ?? null,",
+      "    RUNEMARK_TOKEN: process.env.RUNEMARK_TOKEN ?? null,",
       "  },",
       "  binding,",
       "}));",
@@ -177,11 +178,13 @@ describe("runemark open brief selection", () => {
       expect(result.call?.env.RUNEMARK_SKILL_DIR).toBe(join(root, "skills", "work"));
       expect(result.call?.env.RUNEMARK_HOST).toBe("opencode");
       expect(result.call?.env.RUNEMARK_SESSION_KEY).toBeTruthy();
+      expect(result.call?.env.RUNEMARK_TOKEN).toBeNull();
       expect(result.call?.argv.slice(0, 3)).toEqual(["--session", "ses_fake_new", "--prompt"]);
       expect(result.call?.binding?.sessionKey).toBe(result.call?.env.RUNEMARK_SESSION_KEY);
       expect(result.call?.binding?.briefId).toBe(brief.id);
       expect(result.call?.binding?.url).toBeTruthy();
       expect(result.call?.binding?.eventLog).toContain("adapter-events.jsonl");
+      expect(Object.prototype.hasOwnProperty.call(result.call?.binding ?? {}, "tokenFile")).toBe(false);
       expect(existsSync(join(env.bindingDir, "ses_fake_new.json"))).toBe(false);
       expect(result.call?.argv.join(" ")).toContain(`Runemark briefing for brief ${brief.id}`);
       const runs = await env.get(`/api/briefs/${brief.id}/runs`, env.humanHeaders);

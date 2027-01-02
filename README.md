@@ -16,7 +16,7 @@ runemark setup
 runemark doctor
 ```
 
-`setup` is idempotent. It creates human and agent tokens with mode 0600, links the `work` skill and OpenCode plugin, adds the global `AGENTS.md` trigger, registers MCP `runemark`, and installs the `runemark.service` user service. Use `--dry-run`, `--no-service`, or `--no-opencode` to inspect or skip parts. In a terminal, `setup` and `doctor` render an OpenTUI screen; use `--plain` or `--json` for scripts.
+`setup` is idempotent. It creates the human token and the MCP adapter token (`agent.token`) with mode 0600, links the `work` skill and OpenCode plugin, adds the global `AGENTS.md` trigger, registers MCP `runemark`, and installs the `runemark.service` user service. Use `--dry-run`, `--no-service`, or `--no-opencode` to inspect or skip parts. In a terminal, `setup` and `doctor` render an OpenTUI screen; use `--plain` or `--json` for scripts.
 
 `runemark doctor` runs host-neutral core checks for the database, tokens, server, injected context build, pointer API, service file and adapter runtime events. Add `--host opencode` to also check the OpenCode skill, plugin, AGENTS trigger and MCP config.
 
@@ -37,7 +37,7 @@ runemark open --project <name|id> [--takeover]
 
 The CLI TUI covers terminal work (`open` picker, `setup`, `doctor`) and does not replace a dashboard. Use the web panel to monitor briefs, runs and the store.
 
-The `runemark mcp` command is the stdio MCP server configured in OpenCode. It reads the agent token and talks to the local HTTP server.
+The `runemark mcp` command is the stdio MCP server configured in OpenCode. It is the only process that reads the MCP adapter token (`agent.token`) and talks to the local HTTP tool route; the OpenCode plugin and host shell receive no token and use tokenless session capability routes.
 
 ## CLI
 

@@ -7,7 +7,7 @@ import {
 } from "./open-picker-model.ts";
 import { pickOption, promptLine, type PickerIO } from "./picker.ts";
 import { adapterEventsPath } from "./runtime.ts";
-import { agentTokenPath, humanTokenPath, readAgentToken, readHumanToken } from "./server/tokens.ts";
+import { humanTokenPath, readHumanToken } from "./server/tokens.ts";
 
 export type OpenOptions = {
   cwd?: string;
@@ -123,12 +123,8 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
   const cwd = resolve(options.cwd ?? process.cwd());
   const base = (options.base ?? process.env.RUNEMARK_URL ?? "http://127.0.0.1:7878").replace(/\/$/, "");
   const humanToken = process.env.RUNEMARK_HUMAN_TOKEN ?? readHumanToken();
-  const agentToken = readAgentToken();
   if (!humanToken) {
     throw new Error(`No human token. Run \`runemark setup\` and read ${humanTokenPath()}.`);
-  }
-  if (!agentToken) {
-    throw new Error("No agent token. Run `runemark setup` first.");
   }
 
   const health = await fetch(`${base}/api/health`).catch(() => null);
@@ -361,7 +357,6 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
     RUNEMARK_HOST: host,
     RUNEMARK_SESSION_KEY: reserved.sessionKey,
     RUNEMARK_PHASE: runId ? "run" : "briefing",
-    RUNEMARK_TOKEN: agentToken,
   };
   if (briefId) env.RUNEMARK_BRIEF_ID = briefId;
   if (runId) env.RUNEMARK_RUN_ID = runId;
@@ -375,7 +370,6 @@ export async function runemarkOpen(options: OpenOptions = {}): Promise<OpenResul
     const opencodeSessionId = resume?.sessionId ?? createOpencodeSession(opencode, cwd, env);
     bindingFile = writeOpencodeBinding(opencodeSessionId, {
       url: base,
-      tokenFile: agentTokenPath(),
       cli: env.RUNEMARK_CLI,
       skillDir: env.RUNEMARK_SKILL_DIR,
       sessionKey: reserved.sessionKey,
