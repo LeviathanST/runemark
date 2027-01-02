@@ -98,6 +98,23 @@ Chuẩn thiết kế của panel runemark: bố cục, token, thành phần và 
 - Nút trong `.verify-actions` và `.form-actions` hiện nhãn chữ (cỡ 12px, padding 0 10px, gap 6px), không bị ép về nút vuông 32px (AC-27).
 - Chuyển trạng thái là nút nhanh `Đạt`, `Chưa đạt`, `Chưa kiểm` trên card; cần evidence hay reason thì mở popup dùng lại `.reader-modal` / `.reader-scrim` (cùng kiểu với modal đọc nội dung), có `Lưu kết quả` và `Hủy`.
 - Sửa một kết quả đã chốt là nút `Sửa` mở panel inline `.inline-form` (trạng thái, evidence, reason) với `Lưu kết quả` và `Hủy`; panel này chỉ hiện sau khi bấm `Sửa`.
+- Nút chat bàn luận duy nhất nằm ở `topbar-actions`, icon 30px, badge tổng số phiên đang mở ở góc trên phải nền `--accent`, chữ `--accent-ink`; nút active khi đang ở chế độ chọn component; không còn nút chat trong `.verify-actions` hay `.kiw-sec-head`.
+- Chế độ chọn component: `.pick-bar` dính đầu vùng nội dung, nền `--accent-soft`, viền `--accent-line`, chữ `--text`; mọi đích bàn luận có `.is-pickable`, outline `1px dashed var(--accent-line)` và hover/focus `outline: 2px solid var(--accent)`; đích có phiên đang mở hiện `.pick-session-badge` nền `--accent-soft`, viền `--accent-line`, chữ `--accent`, chữ mono 10.5px.
+
+## Modal phiên bàn luận
+
+- `.reader-modal.discussion-modal` là lưới hai cột `240px minmax(0, 1fr)`, rộng `min(920px, calc(100vw - 32px))`, cao `min(80vh, 760px)`, chia hàng `minmax(0, 1fr)`.
+- Cột trái `.discussion-side`: nền `--surface`, cuộn riêng, nhãn `Phiên đang mở, N` và `Đã đóng, M`, nút `+` tạo phiên, item phiên có chấm trạng thái `--success` hoặc `--muted`, phiên đang chọn nền `--surface-2` viền `--line`, phiên đóng mờ `0.7`.
+- Cột phải `.discussion-main`: header có tiêu đề, chip trạng thái, menu `...` nền `--surface-3` khi mở, nút đóng; thân cuộn riêng; composer ghim cuối bằng flex, nền `--field`, viền `--line`, focus viền `--accent`.
+- Container component `.discussion-target` một dòng: chip mã hoặc `Trường <field>`, nhãn `Component được đề cập`, trích đoạn một dòng, nút `Xem ↗` mở tab mới giống link; bấm trích đoạn hoặc nội dung component để lấy quote.
+- Dưới 1020px modal một cột, list phiên nằm trên, `max-height: 230px`, border dưới thay border phải.
+
+## Quote trong bàn luận
+
+- Không có ô nhập quote. Bôi đen text trong verify text, field hoặc `.discussion-target-text` tạo `.discussion-quote-pick`: nhãn `Quote từ <component>`, đoạn quote một dòng cắt ellipsis, nút bỏ. Chip cập nhật qua slot `[data-quote-slot]` nên không xóa nội dung đang gõ trong composer.
+- Quote trong comment dùng `.discussion-quote`: viền trái `2px solid var(--accent-line)`, chữ `--text-soft`. Quote có nguồn là link `.discussion-quote-link` (bỏ gạch chân), có dòng nguồn `.discussion-quote-source` (chữ hoa nhỏ, `--muted`) và hover đổi viền trái sang `--accent`. Quote cũ không nguồn là `div` không bấm được.
+- Deep link quote dùng truy vấn `quote`, `stale=1` cùng `brief` và `item` hoặc `field`; đoạn khớp được tô nền bằng `::highlight(rm-quote)` với nền `--warn`, chữ `--accent-ink`.
+- Khi quote stale hoặc không tìm thấy đoạn, `.deep-warn` cố định đáy giữa màn hình, rộng tối đa 760px, nền `--warn-soft`, viền `--warn-line`, tiêu đề `--warn`; câu cảnh báo nêu đúng mã hoặc tên component và đoạn quote không còn khớp. Có nút đóng.
 
 ## Cột phụ màn run trên mobile
 

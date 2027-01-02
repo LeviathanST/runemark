@@ -1,10 +1,14 @@
 import type { Database } from "bun:sqlite";
 import {
+  addCommentMention,
   addJournal,
   addProjectEvent,
   attachSession,
   confirmAlias,
   countAgentJournal,
+  createBriefCommentRow,
+  createCommentSession as insertCommentSession,
+  createCommentSessionEvent,
   createProject,
   createRun,
   createVerifyItem,
@@ -12,9 +16,14 @@ import {
   findProjectByRootCommit,
   getActiveRun,
   getBrief,
+  getBriefComment,
+  getCommentSession,
   getRun,
   getVerifyItem,
   latestVerifyActor,
+  listCommentSessionsByBrief,
+  listCommentsBySession,
+  listCommentSessionEvents,
   listRunsByBrief,
   listVerifyByBrief,
   markBriefSubmitted,
@@ -24,12 +33,33 @@ import {
   recordAnchors,
   removeVerifyItem,
   touchBrief,
+  touchCommentSession,
   updateBriefFields,
+  updateCommentSessionStatus,
   updateRun,
   updateVerifyItem,
 } from "../store/queries.ts";
 import { StateError, WrapError, type Issue } from "./errors.ts";
-import type { Actor, Brief, GitInfo, Project, Run, VerifyGroup, VerifyItem, VerifyState } from "../types.ts";
+import type {
+  Actor,
+  Brief,
+  BriefComment,
+  CommentField,
+  CommentListStatus,
+  CommentMention,
+  CommentSession,
+  CommentSessionView,
+  GitInfo,
+  Project,
+  QuoteSource,
+  Run,
+  VerifyGroup,
+  VerifyItem,
+  VerifyState,
+} from "../types.ts";
+
+const COMMENT_FIELDS: CommentField[] = ["task", "why", "context", "out", "open"];
+const COMMENT_LIST_STATUSES: CommentListStatus[] = ["unread", "read", "all"];
 
 const HUMAN_ONLY = "human_only";
 const BRIEF_NOT_FOUND = "brief_not_found";
@@ -746,4 +776,253 @@ export function confirmProjectAlias(
 export function deleteBrief(db: Database, briefId: string, actor: Actor): void {
   requireHuman(actor);
   purgeBrief(db, briefId);
+}
+
+function requireCommentableBrief(brief: Brief): void {
+  if (brief.status === "dropped") {
+    throw new StateError("brief_dropped", "needs_user", "A dropped brief cannot be commented");
+  }
+  if (brief.status === "done") {
+    throw new StateError("brief_done", "needs_user", "A done brief cannot be commented");
+  }
+}
+
+function requireCommentBody(value: unknown): string {
+  const body = String(value ?? "").trim();
+  if (!body) {
+    throw new StateError("comment_body_required", "needs_user", "Comment body is required");
+  }
+  return body;
+}
+
+function requireCommentTitle(value: unknown): string {
+  const title = String(value ?? "").trim();
+  if (!title) {
+    throw new StateError("comment_title_required", "needs_user", "Comment session title is required");
+  }
+  return title;
+}
+
+function sessionTargetText(db: Database, brief: Brief, session: CommentSession): string {
+  if (session.field) return brief[session.field];
+  if (session.verifyItemId) return getVerifyItem(db, session.verifyItemId)?.text ?? "";
+  return "";
+}
+
+function quoteSourceForSession(db: Database, session: CommentSession): QuoteSource | null {
+  if (session.field) return { kind: "field", field: session.field };
+  if (session.verifyItemId) {
+    const item = getVerifyItem(db, session.verifyItemId);
+    return { kind: "item", itemId: session.verifyItemId, code: item ? item.code : "" };
+  }
+  return null;
+}
+
+function decorateComment(db: Database, brief: Brief, session: CommentSession, comment: BriefComment): BriefComment {
+  const targetText = sessionTargetText(db, brief, session);
+  return {
+    ...comment,
+    quoteStale: comment.quote.length > 0 && !targetText.includes(comment.quote),
+  };
+}
+
+function decorateSession(db: Database, brief: Brief, session: CommentSession): CommentSessionView {
+  return {
+    ...session,
+    comments: listCommentsBySession(db, session.id).map((comment) => decorateComment(db, brief, session, comment)),
+    events: listCommentSessionEvents(db, session.id),
+  };
+}
+
+function normalizeMentions(
+  db: Database,
+  briefId: string,
+  sessionId: string | null,
+  raw: unknown,
+): CommentMention[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    throw new StateError("comment_mention_invalid", "needs_user", "mentions must be an array");
+  }
+  const result: CommentMention[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object") {
+      throw new StateError("comment_mention_invalid", "needs_user", "Each mention must have kind and id");
+    }
+    const kind = String((item as { kind?: unknown }).kind ?? "");
+    const id = String((item as { id?: unknown }).id ?? "");
+    if (!id || (kind !== "comment" && kind !== "session")) {
+      throw new StateError("comment_mention_invalid", "needs_user", "Each mention must have kind comment or session and an id");
+    }
+    const key = `${kind}:${id}`;
+    if (seen.has(key)) continue;
+    if (kind === "comment") {
+      const target = getBriefComment(db, id);
+      if (!target || !sessionId || target.sessionId !== sessionId) {
+        throw new StateError(
+          "comment_mention_invalid",
+          "needs_user",
+          "A comment mention must target a comment in the same session",
+        );
+      }
+    } else {
+      const target = getCommentSession(db, id);
+      if (!target || target.briefId !== briefId || target.id === sessionId) {
+        throw new StateError(
+          "comment_mention_invalid",
+          "needs_user",
+          "A session mention must target another session in the same brief",
+        );
+      }
+    }
+    seen.add(key);
+    result.push({ kind: kind as "comment" | "session", id });
+  }
+  return result;
+}
+
+export function createCommentSession(
+  db: Database,
+  briefId: string,
+  input: {
+    field?: string;
+    itemId?: string;
+    title?: string;
+    body?: string;
+    quote?: string;
+    mentions?: unknown;
+  },
+  actor: Actor,
+): CommentSessionView {
+  const brief = requireBrief(db, briefId);
+  requireCommentableBrief(brief);
+  const title = requireCommentTitle(input.title);
+  const body = requireCommentBody(input.body);
+  const hasField = input.field !== undefined && input.field !== null && String(input.field).trim() !== "";
+  const hasItem = input.itemId !== undefined && input.itemId !== null && String(input.itemId).trim() !== "";
+  if (hasField === hasItem) {
+    throw new StateError(
+      "comment_target_invalid",
+      "needs_user",
+      "A comment session needs exactly one target: field or itemId",
+    );
+  }
+  let field: CommentField | null = null;
+  let verifyItemId: string | null = null;
+  if (hasField) {
+    const value = String(input.field);
+    if (!COMMENT_FIELDS.includes(value as CommentField)) {
+      throw new StateError(
+        "comment_target_invalid",
+        "needs_user",
+        `field must be one of ${COMMENT_FIELDS.join(", ")}`,
+      );
+    }
+    field = value as CommentField;
+  } else {
+    const item = getVerifyItem(db, String(input.itemId));
+    if (!item || item.briefId !== briefId) {
+      throw new StateError("comment_target_invalid", "needs_user", "Verify item does not belong to this brief");
+    }
+    verifyItemId = item.id;
+  }
+  const mentions = normalizeMentions(db, briefId, null, input.mentions);
+  const session = insertCommentSession(db, { briefId, field, verifyItemId, title });
+  createCommentSessionEvent(db, { sessionId: session.id, type: "created", origin: actor.kind });
+  const quote = String(input.quote ?? "").trim();
+  const comment = createBriefCommentRow(db, {
+    sessionId: session.id,
+    quote,
+    quoteSource: quote ? quoteSourceForSession(db, session) : null,
+    body,
+    origin: actor.kind,
+  });
+  for (const mention of mentions) addCommentMention(db, comment.id, mention);
+  return decorateSession(db, brief, getCommentSession(db, session.id)!);
+}
+
+export function addCommentSessionComment(
+  db: Database,
+  sessionId: string,
+  input: { body?: unknown; quote?: unknown; mentions?: unknown },
+  actor: Actor,
+): BriefComment {
+  const session = getCommentSession(db, sessionId);
+  if (!session) {
+    throw new StateError("session_not_found", "needs_user", `comment session ${sessionId} not found`);
+  }
+  const brief = requireBrief(db, session.briefId);
+  requireCommentableBrief(brief);
+  if (session.status !== "open") {
+    throw new StateError("session_closed", "needs_user", "This comment session is closed");
+  }
+  const body = requireCommentBody(input.body);
+  const mentions = normalizeMentions(db, brief.id, session.id, input.mentions);
+  const at = now();
+  const quote = String(input.quote ?? "").trim();
+  const comment = createBriefCommentRow(db, {
+    sessionId: session.id,
+    quote,
+    quoteSource: quote ? quoteSourceForSession(db, session) : null,
+    body,
+    origin: actor.kind,
+    createdAt: at,
+  });
+  for (const mention of mentions) addCommentMention(db, comment.id, mention);
+  touchCommentSession(db, session.id, at);
+  return decorateComment(db, brief, session, getBriefComment(db, comment.id)!);
+}
+
+export function closeCommentSession(db: Database, sessionId: string, actor: Actor): CommentSessionView {
+  requireHuman(actor);
+  const session = getCommentSession(db, sessionId);
+  if (!session) {
+    throw new StateError("session_not_found", "needs_user", `comment session ${sessionId} not found`);
+  }
+  const brief = requireBrief(db, session.briefId);
+  requireCommentableBrief(brief);
+  if (session.status === "closed") return decorateSession(db, brief, session);
+  const at = now();
+  const updated = updateCommentSessionStatus(db, session.id, "closed", at);
+  createCommentSessionEvent(db, { sessionId: session.id, type: "closed", origin: actor.kind, createdAt: at });
+  return decorateSession(db, brief, updated);
+}
+
+export function reopenCommentSession(db: Database, sessionId: string, actor: Actor): CommentSessionView {
+  requireHuman(actor);
+  const session = getCommentSession(db, sessionId);
+  if (!session) {
+    throw new StateError("session_not_found", "needs_user", `comment session ${sessionId} not found`);
+  }
+  const brief = requireBrief(db, session.briefId);
+  requireCommentableBrief(brief);
+  if (session.status === "open") return decorateSession(db, brief, session);
+  const at = now();
+  const updated = updateCommentSessionStatus(db, session.id, "open", at);
+  createCommentSessionEvent(db, { sessionId: session.id, type: "reopened", origin: actor.kind, createdAt: at });
+  return decorateSession(db, brief, updated);
+}
+
+export function listCommentSessions(
+  db: Database,
+  briefId: string,
+  status: CommentListStatus = "all",
+): CommentSessionView[] {
+  if (!COMMENT_LIST_STATUSES.includes(status)) {
+    throw new StateError(
+      "comment_status_invalid",
+      "needs_user",
+      `status must be one of ${COMMENT_LIST_STATUSES.join(", ")}`,
+    );
+  }
+  const brief = requireBrief(db, briefId);
+  const sessions = listCommentSessionsByBrief(db, briefId).map((session) => decorateSession(db, brief, session));
+  if (status === "all") return sessions;
+  const unread = function (session: CommentSessionView): boolean {
+    if (session.status !== "open") return false;
+    const last = session.comments[session.comments.length - 1];
+    return !!last && last.origin === "human";
+  };
+  return sessions.filter((session) => (status === "unread" ? unread(session) : !unread(session)));
 }

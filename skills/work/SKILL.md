@@ -31,7 +31,7 @@ The Runemark context block names the phase. Read its protocol before acting. Aft
 
 ## Tools
 
-The 11 MCP tools are listed in [reference/tools.md](reference/tools.md). The four you use most:
+The 14 MCP tools are listed in [reference/tools.md](reference/tools.md). The four you use most:
 
 1. `brief_get`
 2. `journal_search`

@@ -266,6 +266,59 @@ CREATE INDEX idx_briefs_project ON briefs(project_id);
     },
   },
   {
+    version: 8,
+    up: (db) => {
+      db.exec(`
+CREATE TABLE comment_sessions (
+  id TEXT PRIMARY KEY,
+  brief_id TEXT NOT NULL REFERENCES briefs(id) ON DELETE CASCADE,
+  field TEXT CHECK (field IN ('task', 'why', 'context', 'out', 'open')),
+  verify_item_id TEXT REFERENCES verify_items(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK ((field IS NOT NULL) + (verify_item_id IS NOT NULL) = 1)
+);
+
+CREATE INDEX idx_comment_sessions_brief ON comment_sessions(brief_id);
+CREATE INDEX idx_comment_sessions_verify ON comment_sessions(verify_item_id);
+
+CREATE TABLE brief_comments (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES comment_sessions(id) ON DELETE CASCADE,
+  quote TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK (origin IN ('human', 'agent')),
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_brief_comments_session ON brief_comments(session_id);
+
+CREATE TABLE comment_mentions (
+  id TEXT PRIMARY KEY,
+  comment_id TEXT NOT NULL REFERENCES brief_comments(id) ON DELETE CASCADE,
+  target_comment_id TEXT REFERENCES brief_comments(id) ON DELETE CASCADE,
+  target_session_id TEXT REFERENCES comment_sessions(id) ON DELETE CASCADE,
+  CHECK ((target_comment_id IS NOT NULL) + (target_session_id IS NOT NULL) = 1)
+);
+
+CREATE INDEX idx_comment_mentions_comment ON comment_mentions(comment_id);
+
+CREATE TABLE comment_session_events (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES comment_sessions(id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('created', 'closed', 'reopened')),
+  origin TEXT NOT NULL CHECK (origin IN ('human', 'agent')),
+  detail TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_comment_session_events_session ON comment_session_events(session_id);
+`);
+    },
+  },
+  {
     version: 9,
     up: (db) => {
       const briefColumns = db.query("PRAGMA table_info(briefs)").all() as { name: string }[];
@@ -287,6 +340,17 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_brief ON agent_sessions(brief_id);
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_last_seen ON agent_sessions(last_seen_at);
 `);
+    },
+  },
+  {
+    version: 10,
+    up: (db) => {
+      const table = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'brief_comments'").get();
+      if (!table) return;
+      const commentColumns = db.query("PRAGMA table_info(brief_comments)").all() as { name: string }[];
+      if (!commentColumns.some((column) => column.name === "quote_source")) {
+        db.exec("ALTER TABLE brief_comments ADD COLUMN quote_source TEXT NOT NULL DEFAULT '';");
+      }
     },
   },
 ];

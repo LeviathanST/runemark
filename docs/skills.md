@@ -1,7 +1,7 @@
 ---
 serve-purpose: Agent đọc gì, dùng tool nào, skill tổ chức ra sao
 status: implemented
-updated-on: 2026-12-28
+updated-on: 2026-12-30
 ---
 
 # Agent-facing skills, instructions và tool surface
@@ -89,7 +89,7 @@ Năm reference:
 - `errors.md`: các câu lỗi wrap và việc phải làm, không được bịa.
 - `tools.md`: danh sách tool, input, khi nào gọi.
 
-### Tool surface: 11 tool MCP
+### Tool surface: 14 tool MCP
 
 | Tool | Khi gọi | Luật cứng |
 |---|---|---|
@@ -98,6 +98,9 @@ Năm reference:
 | `brief_create` | Tạo seed hoặc draft | Chỉ tạo, không tự ready |
 | `brief_update` | Sửa brief | Đang có run active thì bắt buộc reason, server ghi `brief_changed` |
 | `brief_submit` | Xin duyệt gate | Chỉ agent và chỉ draft mới submit được; ghi `submitted_at`, human vẫn là người duyệt |
+| `brief_comment_list` | Đọc phiên bàn luận của brief | Mặc định chỉ trả phiên `unread` (`open`, comment cuối do human); `status` nhận `unread`, `read`, `all`; trả `comments`, `events`, `mentions`, `quoteSource`, `quoteStale` |
+| `brief_comment_create` | Tạo phiên bàn luận với tiêu đề và comment đầu | Một đích là `field` hoặc `itemId`; mention chỉ loại `session`; brief dropped hoặc done bị từ chối |
+| `brief_comment_add` | Thêm comment phẳng vào phiên đang mở | Mention comment phải cùng phiên; mention session phải khác phiên cùng brief; phiên closed trả `session_closed` |
 | `run_get` | Đọc trạng thái run | Kèm session, attempt, verify lúc wrap |
 | `run_list` | Liệt kê run của brief | Mới nhất trước theo `attempt DESC`; hiện không có phân trang |
 | `journal_add` | Ghi entry | Bắt buộc type, refs, decision, why |
@@ -105,7 +108,7 @@ Năm reference:
 | `verify_update` | Cập nhật mục verify | Agent bị từ chối khi đặt `đạt` hoặc `chưa-kiểm` cho mục nhóm human; vẫn được đặt `chờ-human` hoặc `chưa-đạt` kèm evidence và reason |
 | `wrap_request` | Đóng run | Trả lỗi có cấu trúc nếu thiếu trạng thái, reason, hoặc mục human chưa chốt |
 
-Không làm thành MCP tool: pointer, mở pane, worktree, attach session, notification, export, duyệt gate, mở run, chốt mục human. Mấy việc đó thuộc plugin, host adapter, panel hoặc server tự làm.
+Không làm thành MCP tool: pointer, mở pane, worktree, attach session, notification, export, duyệt gate, mở run, chốt mục human, đóng/mở lại phiên bàn luận. Mấy việc đó thuộc plugin, host adapter, panel hoặc server tự làm.
 
 Mọi tool MCP chạy trong binding scope của session. Thiếu scope hoặc session hết lease trả `binding_missing`; gọi sai project, brief, run, hoặc gọi tool run trong briefing scope trả `binding_mismatch`; cả hai đều `kind=needs_user` và không đổi dữ liệu. Agent báo human chạy `runemark open` thay vì thử id khác.
 

@@ -7,10 +7,15 @@ import { readHumanToken } from "../../src/server/tokens.ts";
 
 const root = resolve(import.meta.dir, "../..");
 
-async function runCli(args: string[], env: Record<string, string> = {}) {
+async function runCli(args: string[], env: Record<string, string | undefined> = {}) {
+  const merged: Record<string, string> = { ...(process.env as Record<string, string>) };
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) delete merged[key];
+    else merged[key] = value;
+  }
   const child = Bun.spawn(["bun", join(root, "src/cli.ts"), ...args], {
     cwd: root,
-    env: { ...process.env, ...env },
+    env: merged,
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -239,6 +244,7 @@ describe("brief list output", () => {
         RUNEMARK_DB: env.dbPath,
         RUNEMARK_URL: env.url,
         FORCE_COLOR: "1",
+        NO_COLOR: undefined,
       });
       expect(colored.exit).toBe(0);
       expect(colored.stdout).toContain("\x1b[32mready\x1b[0m");
@@ -265,6 +271,7 @@ describe("brief list output", () => {
         RUNEMARK_DB: env.dbPath,
         RUNEMARK_URL: env.url,
         FORCE_COLOR: "1",
+        NO_COLOR: undefined,
       });
       expect(json.exit).toBe(0);
       expect(json.stdout).not.toContain("\x1b[");

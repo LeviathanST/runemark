@@ -553,4 +553,144 @@ describe("http api", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("AC-2, AC-4, AC-5 and AC-7 serve comment sessions, events, mentions and keep approve open", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runemark-api-comments-"));
+    const dbPath = join(dir, "runemark.db");
+    const tokenPath = join(dir, "human.token");
+    const previous = process.env.RUNEMARK_DB;
+    process.env.RUNEMARK_DB = dbPath;
+    const started = startServer({ port: 0, tokenPath });
+    const humanToken = readHumanToken(tokenPath)!;
+    const humanHeaders = { authorization: `Bearer ${humanToken}`, "content-type": "application/json" };
+    const post = async (path: string, headers: Record<string, string>, body: unknown) =>
+      (await (
+        await fetch(`${started.url}${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).json()) as Record<string, any>;
+
+    try {
+      const project = await post("/api/projects", humanHeaders, { remote: "github.com/test/comments" });
+      const created = await post("/api/briefs", humanHeaders, {
+        projectId: project.project.id,
+        slug: "comments-api",
+        task: "Comment API",
+        why: "Check comments",
+      });
+      const briefId = created.brief.id;
+
+      const session = await post(`/api/briefs/${briefId}/comment-sessions`, humanHeaders, {
+        field: "task",
+        title: "First topic",
+        quote: "Comment",
+        body: "Clarify this",
+      });
+      expect(session.ok).toBe(true);
+      expect(session.session.status).toBe("open");
+      expect(session.session.comments.length).toBe(1);
+      expect(session.session.events.map((event: any) => event.type)).toEqual(["created"]);
+      const sessionId = session.session.id;
+
+      const state = (await (
+        await fetch(`${started.url}/api/state`, { headers: humanHeaders })
+      ).json()) as Record<string, any>;
+      expect(state.briefs.find((brief: any) => brief.id === briefId).openSessions).toBe(1);
+
+      const detail = (await (
+        await fetch(`${started.url}/api/briefs/${briefId}`, { headers: humanHeaders })
+      ).json()) as Record<string, any>;
+      expect(detail.commentSessions.length).toBe(1);
+      expect(detail.commentSessions[0].comments[0].quoteStale).toBe(false);
+
+      const secondParams = await post(`/api/briefs/${briefId}/comment-sessions`, humanHeaders, {
+        field: "why",
+        title: "Second topic",
+        body: "Another issue",
+      });
+      const secondId = secondParams.session.id;
+
+      const comment = await post(`/api/comment-sessions/${sessionId}/comments`, humanHeaders, {
+        body: "Reply here",
+        mentions: [{ kind: "comment", id: session.session.comments[0].id }, { kind: "session", id: secondId }],
+      });
+      expect(comment.ok).toBe(true);
+      expect(session.session.comments[0].quoteSource).toEqual({ kind: "field", field: "task" });
+      expect(detail.commentSessions[0].comments[0].quoteSource).toEqual({ kind: "field", field: "task" });
+      expect(comment.comment.quoteSource).toBeNull();
+      expect(comment.comment.mentions).toEqual([
+        { kind: "comment", id: session.session.comments[0].id },
+        { kind: "session", id: secondId },
+      ]);
+
+      const approved = await post(`/api/briefs/${briefId}/approve`, humanHeaders, {});
+      expect(approved.ok).toBe(true);
+      expect(approved.brief.status).toBe("ready");
+
+      const machine = await post("/api/machines", humanHeaders, { label: "comments-agent" });
+      const agentHeaders = {
+        authorization: `Bearer ${machine.token}`,
+        "content-type": "application/json",
+        "x-runemark-project-id": project.project.id,
+        "x-runemark-brief-id": briefId,
+        "x-runemark-phase": "briefing",
+      };
+      const agentList = await post("/api/tools/brief_comment_list", agentHeaders, { briefId });
+      expect(agentList.ok).toBe(true);
+      expect(agentList.result.length).toBe(2);
+
+      const agentCreate = await post("/api/tools/brief_comment_create", agentHeaders, {
+        briefId,
+        field: "context",
+        title: "Agent topic",
+        body: "Agent note",
+      });
+      expect(agentCreate.ok).toBe(true);
+      expect(agentCreate.result.session.comments[0].origin).toBe("agent");
+
+      const agentAdd = await post("/api/tools/brief_comment_add", agentHeaders, {
+        sessionId,
+        body: "Agent follow up",
+      });
+      expect(agentAdd.ok).toBe(true);
+      expect(agentAdd.result.origin).toBe("agent");
+
+      const agentClose = await post(`/api/comment-sessions/${secondId}/close`, agentHeaders, {});
+      expect(agentClose.ok).toBe(false);
+      expect(agentClose.code).toBe("human_only");
+
+      const closed = await post(`/api/comment-sessions/${secondId}/close`, humanHeaders, {});
+      expect(closed.ok).toBe(true);
+      expect(closed.session.status).toBe("closed");
+      expect(closed.session.events.map((event: any) => event.type)).toEqual(["created", "closed"]);
+
+      const closedAdd = await post(`/api/comment-sessions/${secondId}/comments`, humanHeaders, { body: "late" });
+      expect(closedAdd.ok).toBe(false);
+      expect(closedAdd.code).toBe("session_closed");
+
+      const reopened = await post(`/api/comment-sessions/${secondId}/reopen`, humanHeaders, {});
+      expect(reopened.ok).toBe(true);
+      expect(reopened.session.status).toBe("open");
+      expect(reopened.session.events.map((event: any) => event.type)).toEqual([
+        "created",
+        "closed",
+        "reopened",
+      ]);
+
+      const missing = await post(`/api/briefs/${briefId}/comment-sessions`, humanHeaders, {
+        title: "no target",
+        body: "no target",
+      });
+      expect(missing.ok).toBe(false);
+      expect(missing.code).toBe("comment_target_invalid");
+    } finally {
+      started.server.stop(true);
+      started.db.close();
+      if (previous === undefined) delete process.env.RUNEMARK_DB;
+      else process.env.RUNEMARK_DB = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

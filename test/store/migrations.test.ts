@@ -80,7 +80,7 @@ describe("migrations", () => {
     migrate(db, migrations);
 
     const version = db.query("PRAGMA user_version").get() as { user_version: number };
-    expect(version.user_version).toBe(9);
+    expect(version.user_version).toBe(10);
     expect(db.query("SELECT submitted_at FROM briefs WHERE id = 'b1'").get()).toEqual({ submitted_at: null });
     expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'agent_sessions'").get()).toEqual({
       name: "agent_sessions",
@@ -108,7 +108,7 @@ describe("migrations", () => {
 
     migrate(db, migrations);
 
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 9 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 10 });
     expect(db.query("SELECT id FROM comment_probe").all()).toEqual([{ id: "c1" }]);
     expect(db.query("SELECT COUNT(*) AS count FROM pragma_table_info('briefs') WHERE name = 'submitted_at'").get()).toEqual({
       count: 1,
@@ -139,9 +139,40 @@ PRAGMA user_version = 8;
 
     migrate(db, migrations);
 
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 9 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 10 });
     expect(db.query("SELECT COUNT(*) AS count FROM pragma_table_info('briefs') WHERE name = 'submitted_at'").get()).toEqual({
       count: 1,
+    });
+  });
+
+  it("AC-1 migration v10 adds quote_source empty for existing comments", () => {
+    const db = new Database(":memory:");
+    db.exec("PRAGMA foreign_keys = ON;");
+    migrate(db, migrations.filter((migration) => migration.version <= 8));
+    db.query(
+      "INSERT INTO projects (id, canonical_remote, root_commit, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+    ).run("p1", "github.com/acme/app", "root-1", "t1", "t1");
+    db.query(
+      `INSERT INTO briefs
+        (id, project_id, slug, status, task, why, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run("b1", "p1", "demo", "ready", "Task", "Why", "t1", "t1");
+    db.query(
+      `INSERT INTO comment_sessions (id, brief_id, field, title, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run("s1", "b1", "task", "Session", "open", "t1", "t1");
+    db.query(
+      `INSERT INTO brief_comments (id, session_id, quote, body, origin, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run("c1", "s1", "old quote", "body", "human", "t1");
+
+    migrate(db, migrations);
+
+    const version = db.query("PRAGMA user_version").get() as { user_version: number };
+    expect(version.user_version).toBe(10);
+    expect(db.query("SELECT quote, quote_source FROM brief_comments WHERE id = 'c1'").get()).toEqual({
+      quote: "old quote",
+      quote_source: "",
     });
   });
 });

@@ -15,6 +15,7 @@ import {
   createBrief,
   createMachine,
   createProject,
+  countOpenSessionsByBrief,
   findMachineByToken,
   getBrief,
   getJournal,
@@ -34,15 +35,20 @@ import {
   addJournal,
 } from "../store/queries.ts";
 import {
+  addCommentSessionComment,
   addVerifyItem,
   approveBrief,
   attachSessionToRun,
+  closeCommentSession,
+  createCommentSession,
   deleteBrief,
   deleteVerifyItem,
   dropBrief,
   editBriefByHuman,
   editVerifyDefinition,
+  listCommentSessions,
   markBriefDone,
+  reopenCommentSession,
   startRun,
   transitionVerify,
   unlockVerifyItem,
@@ -168,7 +174,11 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
 
       if (method === "GET" && path === "/api/state") {
         requireHuman(actor);
-        return json({ ok: true, briefs: listBriefs(db) });
+        const openSessions = countOpenSessionsByBrief(db);
+        return json({
+          ok: true,
+          briefs: listBriefs(db).map((brief) => ({ ...brief, openSessions: openSessions.get(brief.id) ?? 0 })),
+        });
       }
 
       if (method === "GET" && path === "/api/projects") {
@@ -215,6 +225,7 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
           verify: listVerifyByBrief(db, brief.id),
           runs: listRunsByBrief(db, brief.id),
           journal: withStale(db, listJournalByBrief(db, brief.id)),
+          commentSessions: listCommentSessions(db, brief.id, "all"),
         });
       }
 
@@ -247,6 +258,56 @@ export function createApi(db: Database, panelHtml: string = ""): ApiHandler {
       if (method === "POST" && parts.length === 4 && parts[1] === "briefs" && parts[3] === "done") {
         requireHuman(actor);
         return json({ ok: true, brief: markBriefDone(db, parts[2], actor) });
+      }
+
+      if (method === "POST" && parts.length === 4 && parts[1] === "briefs" && parts[3] === "comment-sessions") {
+        requireHuman(actor);
+        const body = (await request.json()) as {
+          field?: string;
+          itemId?: string;
+          title?: string;
+          body?: string;
+          quote?: string;
+          mentions?: unknown;
+        };
+        const session = createCommentSession(
+          db,
+          parts[2],
+          {
+            field: body.field,
+            itemId: body.itemId,
+            title: body.title,
+            body: body.body,
+            quote: body.quote,
+            mentions: body.mentions,
+          },
+          actor,
+        );
+        return json({ ok: true, session, comment: session.comments[0] });
+      }
+
+      if (method === "POST" && parts.length === 4 && parts[1] === "comment-sessions" && parts[3] === "comments") {
+        requireHuman(actor);
+        const body = (await request.json()) as { body?: string; quote?: string; mentions?: unknown };
+        return json({
+          ok: true,
+          comment: addCommentSessionComment(
+            db,
+            parts[2],
+            { body: body.body, quote: body.quote, mentions: body.mentions },
+            actor,
+          ),
+        });
+      }
+
+      if (method === "POST" && parts.length === 4 && parts[1] === "comment-sessions" && parts[3] === "close") {
+        requireHuman(actor);
+        return json({ ok: true, session: closeCommentSession(db, parts[2], actor) });
+      }
+
+      if (method === "POST" && parts.length === 4 && parts[1] === "comment-sessions" && parts[3] === "reopen") {
+        requireHuman(actor);
+        return json({ ok: true, session: reopenCommentSession(db, parts[2], actor) });
       }
 
       if (method === "DELETE" && parts.length === 3 && parts[1] === "briefs") {

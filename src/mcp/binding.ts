@@ -5,6 +5,7 @@ import {
   findLatestRunForSession,
   getActiveRun,
   getBrief,
+  getCommentSession,
   getProject,
   getRun,
   getVerifyItem,
@@ -225,6 +226,18 @@ export function assertToolBinding(
         requireBoundBrief(scope, name, args.briefId);
       }
       return;
+    case "brief_comment_list":
+    case "brief_comment_create":
+      requireBoundBrief(scope, name, args.briefId);
+      return;
+    case "brief_comment_add": {
+      const sessionId = typeof args.sessionId === "string" ? args.sessionId : "";
+      const session = sessionId ? getCommentSession(db, sessionId) : null;
+      if (!scope.briefId || !session || session.briefId !== scope.briefId) {
+        bindingMismatch(`Tool ${name} must target a comment session on the bound brief. Run \`runemark open\` if the binding changed.`);
+      }
+      return;
+    }
     case "verify_update": {
       requireRunPhase(scope, name);
       const itemId = typeof args.itemId === "string" ? args.itemId : "";

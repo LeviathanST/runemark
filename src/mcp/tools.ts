@@ -2,6 +2,9 @@ import type { Database } from "bun:sqlite";
 import { TOOL_NAMES } from "./tool-names.ts";
 import {
   addAgentJournal,
+  addCommentSessionComment,
+  createCommentSession,
+  listCommentSessions,
   submitBrief,
   transitionVerify,
   updateBrief,
@@ -89,6 +92,66 @@ const tools = [
       type: "object",
       properties: { briefId: { type: "string" } },
       required: ["briefId"],
+    },
+  },
+  {
+    name: "brief_comment_list",
+    description:
+      "List comment sessions on a brief with comments, events and quoteStale flags. Defaults to unread sessions: open with the latest comment from the human.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        briefId: { type: "string" },
+        status: { type: "string", enum: ["unread", "read", "all"], default: "unread" },
+      },
+      required: ["briefId"],
+    },
+  },
+  {
+    name: "brief_comment_create",
+    description:
+      "Start a new comment session on a draft or ready brief with a title and first comment. Give exactly one target: field or itemId. The agent cannot close or reopen sessions.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        briefId: { type: "string" },
+        field: { type: "string", enum: ["task", "why", "context", "out", "open"] },
+        itemId: { type: "string" },
+        title: { type: "string" },
+        body: { type: "string" },
+        quote: { type: "string" },
+        mentions: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { kind: { type: "string", enum: ["comment", "session"] }, id: { type: "string" } },
+            required: ["kind", "id"],
+          },
+        },
+      },
+      required: ["briefId", "title", "body"],
+    },
+  },
+  {
+    name: "brief_comment_add",
+    description:
+      "Add a flat comment to an open comment session. Mentions can target a comment in the same session or another session in the brief. The agent cannot close a session.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        body: { type: "string" },
+        quote: { type: "string" },
+        mentions: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { kind: { type: "string", enum: ["comment", "session"] }, id: { type: "string" } },
+            required: ["kind", "id"],
+          },
+        },
+      },
+      required: ["sessionId", "body"],
     },
   },
   {
@@ -225,6 +288,33 @@ export function callTool(
       submitBrief(db, String(args.briefId), actor);
       return { status: "needs_user", message: "Ask the human to approve the brief in the CLI or panel." };
     }
+    case "brief_comment_list": {
+      const status = args.status === undefined ? "unread" : String(args.status);
+      return listCommentSessions(db, String(args.briefId), status as never);
+    }
+    case "brief_comment_create": {
+      const session = createCommentSession(
+        db,
+        String(args.briefId),
+        {
+          field: args.field as string | undefined,
+          itemId: args.itemId as string | undefined,
+          title: args.title as string | undefined,
+          body: args.body as string | undefined,
+          quote: args.quote as string | undefined,
+          mentions: args.mentions,
+        },
+        actor,
+      );
+      return { session, comment: session.comments[0] };
+    }
+    case "brief_comment_add":
+      return addCommentSessionComment(
+        db,
+        String(args.sessionId),
+        { body: args.body, quote: args.quote, mentions: args.mentions },
+        actor,
+      );
     case "run_get": {
       const run = getRun(db, String(args.runId));
       if (!run) return { ok: false, message: "run not found" };
