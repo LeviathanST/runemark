@@ -109,6 +109,8 @@ Không làm thành MCP tool: pointer, mở pane, worktree, attach session, notif
 
 Mọi tool MCP chạy trong binding scope của session. Thiếu scope hoặc session hết lease trả `binding_missing`; gọi sai project, brief, run, hoặc gọi tool run trong briefing scope trả `binding_mismatch`; cả hai đều `kind=needs_user` và không đổi dữ liệu. Agent báo human chạy `runemark open` thay vì thử id khác.
 
+Agent shell không được cầm token human hay token MCP; tool đi qua MCP server giữ MCP adapter token, plugin dùng session capability tokenless. Trong eval, CLI bridge chỉ mở `session attach`, `attach --key`, `context --key`; lệnh human như approve, verify hay wrap bị từ chối.
+
 ### Chống drift giữa skill và tool
 
 - `tools.md` chỉ trích dẫn tên tool và field, không chép schema.

@@ -29,7 +29,7 @@ Ba cửa enforce:
 
 1. **Cửa vào, lúc mở run.** Brief chỉ mở được run khi đã ready, tức human đã duyệt trên panel. Server từ chối tạo run cho brief draft. Session không mở từ `runemark open` thì không nhận `RUNEMARK_RUN_ID` và không gắn kết được với run nào (D42, D45, D26).
 
-2. **Phân quyền theo vai.** Panel của human và token máy của agent là hai quyền khác nhau trên cùng server. Token agent không đặt được trạng thái đạt cho mục nhóm human, không tự duyệt gate được. Server trả lỗi kèm lý do cụ thể để agent sửa tiếp.
+2. **Phân quyền theo vai.** Server tách human token (CLI/panel), MCP adapter token (`agent.token`, chỉ tiến trình MCP giữ và `/api/tools` yêu cầu role agent), và session capability (`session_key` + host session id + lease, plugin dùng tokenless cho các route session). MCP/human token không đặt được trạng thái đạt cho mục nhóm human, không tự duyệt gate được; `/api/tools` từ chối human token. Server trả lỗi kèm lý do cụ thể để agent sửa tiếp.
 
 3. **Cửa ra, lúc wrap.** Server kiểm tra trước khi cho đóng run:
    - Mọi mục verify phải có trạng thái cuối hợp lệ.
@@ -90,7 +90,7 @@ Nguồn tham khảo:
 - Verify items với enum và hai nhóm agent/human.
 - Wrap gate kiểm tra và trả lỗi về cho agent, không tự điền.
 - Journal row có type, origin, refs; sự kiện hệ thống do server ghi.
-- Hai quyền tách bạch: panel token và agent token.
+- Ba lớp quyền tách bạch: human token, MCP adapter token, session capability tokenless cho plugin/MCP.
 - Panel có đủ ba thao tác human: duyệt gate, chốt verify, wrap review.
 
 **Tầng sản phẩm v1, phải có để đúng nỗi đau chính:**

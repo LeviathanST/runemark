@@ -8,7 +8,6 @@ import { buildInjectedContext, serializeInjectedContext } from "./injected-conte
 import type { PointerPhase } from "./pointer.ts";
 
 const base = (process.env.RUNEMARK_URL ?? "http://127.0.0.1:7878").replace(/\/$/, "");
-const token = process.env.RUNEMARK_TOKEN ?? readHumanToken() ?? "";
 
 function out(value: unknown): void {
   console.log(JSON.stringify(value, null, 2));
@@ -63,7 +62,7 @@ async function fetchPointer(target: PointerTarget): Promise<{ phase: PointerPhas
       : target.kind === "brief"
         ? `/api/briefs/${encodeURIComponent(target.id)}/pointer`
         : `/api/projects/${encodeURIComponent(target.id)}/pointer`;
-  const data = await api(path);
+  const data = await api(path, "GET", undefined, "token");
   return { phase: data.phase, changed: Boolean(data.changed), pointer: String(data.pointer ?? "") };
 }
 
@@ -199,16 +198,23 @@ function parseArgs(args: string[]): {
   return { positionals, options };
 }
 
-async function api(path: string, method = "GET", body?: unknown): Promise<any> {
-  if (!token) {
+type ApiAuthMode = "human" | "token" | "capability";
+
+async function api(path: string, method = "GET", body?: unknown, auth: ApiAuthMode = "human"): Promise<any> {
+  const token =
+    auth === "human"
+      ? process.env.RUNEMARK_TOKEN ?? readHumanToken() ?? ""
+      : auth === "token"
+        ? process.env.RUNEMARK_TOKEN ?? ""
+        : "";
+  if (auth !== "capability" && !token) {
     throw new Error(`No token. Run \`runemark serve\` and read ${humanTokenPath()}, or set RUNEMARK_TOKEN.`);
   }
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (token) headers.authorization = `Bearer ${token}`;
   const response = await fetch(base + path, {
     method,
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${token}`,
-    },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = (await response.json()) as { ok?: boolean; message?: string; issues?: unknown };
@@ -487,14 +493,21 @@ async function main(): Promise<void> {
 
   if (command === "attach") {
     const attachOptions = flags(process.argv.slice(2));
-    const usage = "runemark attach --run <runId> --session <sessionId> [--host-ref <ref>]";
+    const usage = "runemark attach --run <runId> --session <sessionId> [--host-ref <ref>] [--key <sessionKey>]";
     const runId = requireText(attachOptions.run, "--run", usage);
     const sessionId = requireText(attachOptions.session, "--session", usage);
+    const key = attachOptions.key === undefined ? null : requireText(attachOptions.key, "--key", usage);
     out(
-      await api(`/api/runs/${encodeURIComponent(runId)}/attach`, "POST", {
-        sessionId,
-        hostRef: String(attachOptions["host-ref"] ?? ""),
-      }),
+      await api(
+        `/api/runs/${encodeURIComponent(runId)}/attach`,
+        "POST",
+        {
+          sessionId,
+          hostRef: String(attachOptions["host-ref"] ?? ""),
+          ...(key ? { key } : {}),
+        },
+        key ? "capability" : "token",
+      ),
     );
     return;
   }
@@ -517,7 +530,7 @@ async function main(): Promise<void> {
         key,
         sessionId,
         runId: contextOptions.run === undefined ? undefined : String(contextOptions.run),
-      });
+      }, "capability");
       const injected = buildInjectedContext({
         phase: data.phase,
         pointer: String(data.pointer ?? ""),
@@ -549,7 +562,7 @@ async function main(): Promise<void> {
         key,
         sessionId,
         hostRef: sessionOptions["host-ref"] === undefined ? undefined : String(sessionOptions["host-ref"]),
-      }),
+      }, "capability"),
     );
     return;
   }

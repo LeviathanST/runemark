@@ -17,6 +17,7 @@ import {
   updateAgentSession,
 } from "./store/queries.ts";
 import { StateError } from "./state/errors.ts";
+import { attachSessionToRun } from "./state/machine.ts";
 import type { AgentSession, Brief, BriefReviewState, Run } from "./types.ts";
 
 export function sessionLeaseMs(): number {
@@ -155,11 +156,7 @@ export function attachSessionClaim(
   db: Database,
   input: { key: string; sessionId: string; hostRef?: string },
 ): AgentSession {
-  const session = getAgentSessionByKey(db, input.key);
-  if (!session) throw new StateError("session_invalid", "needs_user", "Unknown session key");
-  if (!isSessionLive(session)) {
-    throw new StateError("session_expired", "needs_user", "Session key has expired; run runemark open again");
-  }
+  const session = verifySessionCapability(db, input);
   const updated = updateAgentSession(db, input.key, {
     sessionId: input.sessionId,
     hostRef: input.hostRef?.trim() ? input.hostRef : session.hostRef,
@@ -167,6 +164,47 @@ export function attachSessionClaim(
   });
   if (!updated) throw new StateError("session_invalid", "needs_user", "Unknown session key");
   return updated;
+}
+
+export function verifySessionCapability(
+  db: Database,
+  input: { key: string; sessionId: string },
+): AgentSession {
+  const session = getAgentSessionByKey(db, input.key);
+  if (!session) throw new StateError("session_invalid", "needs_user", "Unknown session key");
+  if (!isSessionLive(session)) {
+    throw new StateError("session_expired", "needs_user", "Session key has expired; run runemark open again");
+  }
+  if (!input.sessionId.trim()) {
+    throw new StateError("session_invalid", "needs_user", "Missing host session id");
+  }
+  if (session.sessionId && session.sessionId !== input.sessionId) {
+    throw new StateError("session_invalid", "needs_user", "Session id does not match session key");
+  }
+  return session;
+}
+
+export function attachRunWithSessionCapability(
+  db: Database,
+  input: { key: string; sessionId: string; runId: string; hostRef?: string },
+): { attached: boolean; resumed: boolean; run: Run } {
+  const session = verifySessionCapability(db, input);
+  if (!session.sessionId) {
+    throw new StateError(
+      "session_invalid",
+      "needs_user",
+      "Session key is not attached to a host session; run runemark session attach first",
+    );
+  }
+  if (!session.briefId) {
+    throw new StateError("binding_mismatch", "needs_user", "Session is not bound to a brief");
+  }
+  const run = getRun(db, input.runId);
+  if (!run || run.briefId !== session.briefId) {
+    throw new StateError("binding_mismatch", "needs_user", "Run is not part of this session's bound brief");
+  }
+  updateAgentSession(db, input.key, { lastSeenAt: new Date().toISOString() });
+  return attachSessionToRun(db, input.runId, input.sessionId, input.hostRef?.trim() ? input.hostRef : session.hostRef);
 }
 
 export function releaseSession(db: Database, key: string): void {

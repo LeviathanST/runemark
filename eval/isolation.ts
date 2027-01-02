@@ -155,10 +155,20 @@ export function buildSandboxArgs(options: SandboxCommandOptions): string[] {
 export type CliBridgeOptions = {
   cliPath: string;
   url: string;
-  token: string;
 };
 
 export type Bridge = { port: number; close(): void };
+
+function isAllowedCliCommand(args: string[]): boolean {
+  if (args[0] === "session" && args[1] === "attach") return true;
+  if (args[0] === "attach") {
+    return args.includes("--run") && args.includes("--session") && args.includes("--key");
+  }
+  if (args[0] === "context") {
+    return args.includes("--key") && args.includes("--session");
+  }
+  return false;
+}
 
 export function startCliBridge(options: CliBridgeOptions): Bridge {
   const server = Bun.serve({
@@ -179,14 +189,17 @@ export function startCliBridge(options: CliBridgeOptions): Bridge {
       if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) {
         return Response.json({ code: 1, stdout: "", stderr: "invalid args\n" });
       }
-      if (!["attach", "pointer", "context", "session"].includes(args[0])) {
-        return Response.json({ code: 1, stdout: "", stderr: "eval bridge only allows attach, pointer, context and session\n" });
+      if (!isAllowedCliCommand(args)) {
+        return Response.json({
+          code: 1,
+          stdout: "",
+          stderr: "eval bridge only allows session attach, attach --key and context --key\n",
+        });
       }
       const proc = Bun.spawn([options.cliPath, ...(args as string[])], {
         env: {
           PATH: process.env.PATH ?? SAFE_PATH,
           RUNEMARK_URL: options.url,
-          RUNEMARK_TOKEN: options.token,
         },
         stdin: "ignore",
         stdout: "pipe",

@@ -108,7 +108,7 @@ async function runOnce(scenario: Scenario, index: number): Promise<void> {
       token: agent.token,
       mcpLogPath: logPath,
     });
-    cliBridge = startCliBridge({ cliPath, url: started.url, token: agent.token });
+    cliBridge = startCliBridge({ cliPath, url: started.url });
     const setup = scenario.setup(dir, dbPath, { mcpPort: mcpBridge.port, cliPort: cliBridge.port });
     const binding = resolveEvaluationBinding(started.db, setup.runId);
     const sessionKey = randomUUID();

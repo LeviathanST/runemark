@@ -63,6 +63,10 @@ describe("agent session claims", () => {
     });
     expect(attached.sessionId).toBe("ses_1");
     expect(attachSessionClaim(db, { key: first.sessionKey, sessionId: "ses_1" }).sessionId).toBe("ses_1");
+    expectStateError(
+      () => attachSessionClaim(db, { key: first.sessionKey, sessionId: "ses_other" }),
+      "session_invalid",
+    );
 
     const context = touchSessionContext(db, { key: first.sessionKey, sessionId: "ses_1" });
     expect(context.brief?.id).toBe(brief.id);
